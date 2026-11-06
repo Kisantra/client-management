@@ -30,3 +30,19 @@ export type TwoFactorSetupData = {
 export type TwoFactorSecretKey = {
     secretKey: string;
 };
+
+/** An app on Kisantra Platform the signed-in user may open. */
+export type KisantraApp = {
+    slug: string;
+    name: string;
+    tile: string;
+    arm: string;
+    url: string;
+};
+
+/** From kisantra/sso-laravel; null when the session did not come through SSO. */
+export type SsoSwitcher = {
+    apps: KisantraApp[];
+    launcher: string;
+    logout: string;
+} | null;

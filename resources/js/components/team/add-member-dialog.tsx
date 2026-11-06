@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Field } from '@/components/leads/form-field';
@@ -40,6 +40,7 @@ export function AddMemberDialog({
     }
 
     const shown = invite ?? last;
+    const platform = usePage().props.platformAccount !== null;
 
     return (
         <Dialog
@@ -50,8 +51,9 @@ export function AddMemberDialog({
                 <DialogHeader>
                     <DialogTitle>Tambah Anggota</DialogTitle>
                     <DialogDescription>
-                        Buatkan akun untuk rekan setim. Sampaikan sandinya
-                        langsung; ia bisa menggantinya sendiri di Pengaturan.
+                        {platform
+                            ? 'Buatkan akun untuk rekan setim. Ia masuk dengan Akun Kisantra yang memakai email ini; beri juga aksesnya ke Client Management di Kisantra Platform.'
+                            : 'Buatkan akun untuk rekan setim. Sampaikan sandinya langsung; ia bisa menggantinya sendiri di Pengaturan.'}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -82,6 +84,8 @@ function MemberForm({
     const [role, setRole] = useState('');
     const [errors, setErrors] = useState<Errors>({});
     const [saving, setSaving] = useState(false);
+    /* With Kisantra Platform the email is the account; no password here. */
+    const platform = usePage().props.platformAccount !== null;
 
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
@@ -96,7 +100,7 @@ function MemberForm({
             next.email = 'Alamat email tidak valid.';
         }
 
-        if (password.length < 8) {
+        if (!platform && password.length < 8) {
             next.password = 'Sandi minimal 8 karakter.';
         }
 
@@ -115,7 +119,7 @@ function MemberForm({
             {
                 name: name.trim(),
                 email: email.trim().toLowerCase(),
-                password,
+                ...(platform ? {} : { password }),
                 role: role.trim(),
             },
             {
@@ -167,26 +171,28 @@ function MemberForm({
                 />
             </Field>
 
-            <Field
-                id="member-password"
-                label="Sandi awal"
-                error={errors.password}
-                hint="Minimal 8 karakter."
-            >
-                <Input
+            {platform ? null : (
+                <Field
                     id="member-password"
-                    type="password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    autoComplete="new-password"
-                    aria-invalid={Boolean(errors.password)}
-                    aria-describedby={
-                        errors.password
-                            ? 'member-password-error'
-                            : 'member-password-hint'
-                    }
-                />
-            </Field>
+                    label="Sandi awal"
+                    error={errors.password}
+                    hint="Minimal 8 karakter."
+                >
+                    <Input
+                        id="member-password"
+                        type="password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        autoComplete="new-password"
+                        aria-invalid={Boolean(errors.password)}
+                        aria-describedby={
+                            errors.password
+                                ? 'member-password-error'
+                                : 'member-password-hint'
+                        }
+                    />
+                </Field>
+            )}
 
             <Field
                 id="member-role"

@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Middleware;
 use Inertia\Support\SessionKey;
+use Kisantra\Sso\Sso;
 use Symfony\Component\HttpFoundation\Response;
 
 class HandleInertiaRequests extends Middleware
@@ -88,6 +89,11 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user(),
             ],
+
+            // Where name, email, and password live while Kisantra Platform
+            // handles sign-in; null while this app keeps its own accounts.
+            'platformAccount' => Sso::handlesLogin() ? Sso::url('settings/profile') : null,
+
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
 
             /*

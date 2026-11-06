@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { KeyRound } from 'lucide-react';
 import { useState } from 'react';
 import { Field } from '@/components/leads/form-field';
@@ -25,6 +25,8 @@ import { update as pjUpdate } from '@/routes/team/pj';
  * is only replaced when a new one is typed. For a name that exists only as PJ
  * the email and password are the account it does not have yet — fill them and
  * saving makes one, under the new name, already holding that name's work.
+ * While Kisantra Platform handles sign-in there is no password here: the email
+ * alone is the account, signed into with the Kisantra account of that email.
  */
 export function EditMemberDialog({
     member,
@@ -41,6 +43,7 @@ export function EditMemberDialog({
     }
 
     const shown = member ?? last;
+    const platform = usePage().props.platformAccount !== null;
 
     return (
         <Dialog
@@ -54,8 +57,12 @@ export function EditMemberDialog({
                     </DialogTitle>
                     <DialogDescription className="text-xs leading-relaxed">
                         {shown?.userId
-                            ? 'Nama, email dan sandi untuk masuk, serta perannya.'
-                            : 'Ganti namanya, atau isi email dan sandi untuk membuatkan akun.'}
+                            ? platform
+                                ? 'Nama, email Akun Kisantra-nya, serta perannya.'
+                                : 'Nama, email dan sandi untuk masuk, serta perannya.'
+                            : platform
+                              ? 'Ganti namanya, atau isi email untuk membuatkan akun.'
+                              : 'Ganti namanya, atau isi email dan sandi untuk membuatkan akun.'}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -83,6 +90,7 @@ function MemberForm({
     onDone: () => void;
 }) {
     const account = member.userId !== null;
+    const platform = usePage().props.platformAccount !== null;
     const [name, setName] = useState(member.name);
     const [email, setEmail] = useState(member.email ?? '');
     const [password, setPassword] = useState('');
@@ -92,8 +100,10 @@ function MemberForm({
 
     const renaming = name.trim() !== member.name;
     const held = member.contentCount + member.leadCount;
-    /* A name without an account gets one only when both are filled. */
-    const creating = !account && (email.trim() !== '' || password !== '');
+    /* A name without an account gets one only when both are filled (with
+       Kisantra Platform, when the email is). */
+    const creating =
+        !account && (email.trim() !== '' || (!platform && password !== ''));
 
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
@@ -113,11 +123,11 @@ function MemberForm({
             }
         }
 
-        if (account && password !== '' && password.length < 8) {
+        if (!platform && account && password !== '' && password.length < 8) {
             next.password = 'Sandi minimal 8 karakter.';
         }
 
-        if (creating && password.length < 8) {
+        if (!platform && creating && password.length < 8) {
             next.password = password
                 ? 'Sandi minimal 8 karakter.'
                 : 'Isi sandi awal untuk membuat akunnya.';
@@ -210,9 +220,9 @@ function MemberForm({
 
                 {account ? null : (
                     <p className="-mt-1 text-xs leading-relaxed text-muted-foreground">
-                        {member.name} belum punya akun. Isi email dan sandi awal
-                        untuk membuatkannya; kosongkan bila hanya mengganti
-                        nama.
+                        {platform
+                            ? `${member.name} belum punya akun. Isi email Akun Kisantra-nya untuk membuatkannya; kosongkan bila hanya mengganti nama.`
+                            : `${member.name} belum punya akun. Isi email dan sandi awal untuk membuatkannya; kosongkan bila hanya mengganti nama.`}
                     </p>
                 )}
 
@@ -221,6 +231,11 @@ function MemberForm({
                     label="Email"
                     optional={!account}
                     error={errors.email}
+                    hint={
+                        platform
+                            ? 'Masuk dengan Akun Kisantra yang memakai email ini.'
+                            : undefined
+                    }
                 >
                     <Input
                         id="edit-email"
@@ -232,36 +247,45 @@ function MemberForm({
                         className="bg-card"
                         aria-invalid={Boolean(errors.email)}
                         aria-describedby={
-                            errors.email ? 'edit-email-error' : undefined
+                            errors.email
+                                ? 'edit-email-error'
+                                : platform
+                                  ? 'edit-email-hint'
+                                  : undefined
                         }
                     />
                 </Field>
 
-                <Field
-                    id="edit-password"
-                    label={account ? 'Sandi baru' : 'Sandi awal'}
-                    optional={account}
-                    error={errors.password}
-                    hint={
-                        account
-                            ? 'Kosongkan bila sandinya tidak diganti. Minimal 8 karakter.'
-                            : 'Minimal 8 karakter. Sampaikan langsung ke orangnya.'
-                    }
-                >
-                    <PasswordInput
+                {/* With Kisantra Platform the password lives there. */}
+                {platform ? null : (
+                    <Field
                         id="edit-password"
-                        value={password}
-                        onChange={(event) => setPassword(event.target.value)}
-                        autoComplete="new-password"
-                        className="bg-card"
-                        aria-invalid={Boolean(errors.password)}
-                        aria-describedby={
-                            errors.password
-                                ? 'edit-password-error'
-                                : 'edit-password-hint'
+                        label={account ? 'Sandi baru' : 'Sandi awal'}
+                        optional={account}
+                        error={errors.password}
+                        hint={
+                            account
+                                ? 'Kosongkan bila sandinya tidak diganti. Minimal 8 karakter.'
+                                : 'Minimal 8 karakter. Sampaikan langsung ke orangnya.'
                         }
-                    />
-                </Field>
+                    >
+                        <PasswordInput
+                            id="edit-password"
+                            value={password}
+                            onChange={(event) =>
+                                setPassword(event.target.value)
+                            }
+                            autoComplete="new-password"
+                            className="bg-card"
+                            aria-invalid={Boolean(errors.password)}
+                            aria-describedby={
+                                errors.password
+                                    ? 'edit-password-error'
+                                    : 'edit-password-hint'
+                            }
+                        />
+                    </Field>
+                )}
             </fieldset>
 
             {/* A role lives on the account, so a name without one is asked

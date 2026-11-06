@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "36a079c6d9c368e4dcf4bbe04d266a63",
+    "content-hash": "7d94b00d92e8dda9f57e2ad68c8e599e",
     "packages": [
         {
             "name": "bacon/bacon-qr-code",
@@ -1613,6 +1613,61 @@
                 "source": "https://github.com/inertiajs/inertia-laravel/tree/v3.3.1"
             },
             "time": "2026-08-04T21:58:51+00:00"
+        },
+        {
+            "name": "kisantra/sso-laravel",
+            "version": "dev-feat/sso-close-routes",
+            "dist": {
+                "type": "path",
+                "url": "../Kisantra-Platform/packages/sso-laravel",
+                "reference": "c47e1bc60f0074d55a3d9b7ea1698b7626373d20"
+            },
+            "require": {
+                "guzzlehttp/guzzle": "^7.2|^8.0",
+                "illuminate/auth": "^10.0|^11.0|^12.0|^13.0",
+                "illuminate/console": "^10.0|^11.0|^12.0|^13.0",
+                "illuminate/contracts": "^10.0|^11.0|^12.0|^13.0",
+                "illuminate/database": "^10.0|^11.0|^12.0|^13.0",
+                "illuminate/http": "^10.0|^11.0|^12.0|^13.0",
+                "illuminate/routing": "^10.0|^11.0|^12.0|^13.0",
+                "illuminate/support": "^10.0|^11.0|^12.0|^13.0",
+                "illuminate/view": "^10.0|^11.0|^12.0|^13.0",
+                "php": "^8.1"
+            },
+            "require-dev": {
+                "orchestra/testbench": "^8.0|^9.0|^10.0|^11.0",
+                "phpunit/phpunit": "^10.5|^11.0|^12.0"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "Kisantra\\Sso\\SsoServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Kisantra\\Sso\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Kisantra\\Sso\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "phpunit"
+                ]
+            },
+            "license": [
+                "proprietary"
+            ],
+            "description": "Masuk ke aplikasi Laravel Kisantra lewat Kisantra Platform (single sign-on).",
+            "transport-options": {
+                "relative": true
+            }
         },
         {
             "name": "kisantra/watchpost-laravel",
@@ -12632,6 +12687,7 @@
     "aliases": [],
     "minimum-stability": "stable",
     "stability-flags": {
+        "kisantra/sso-laravel": 20,
         "laravel/reverb": 20
     },
     "prefer-stable": true,

@@ -1,4 +1,4 @@
-import { Link, router } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { LogOut, Settings } from 'lucide-react';
 import {
     DropdownMenuGroup,
@@ -18,6 +18,7 @@ type Props = {
 
 export function UserMenuContent({ user }: Props) {
     const cleanup = useMobileNavigation();
+    const { sso } = usePage().props;
 
     const handleLogout = () => {
         cleanup();
@@ -47,9 +48,11 @@ export function UserMenuContent({ user }: Props) {
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
+                {/* Through Kisantra Platform, this signs out of every Kisantra app. */}
                 <Link
                     className="block w-full cursor-pointer"
-                    href={logout()}
+                    href={sso ? sso.logout : logout()}
+                    method="post"
                     as="button"
                     onClick={handleLogout}
                     data-test="logout-button"

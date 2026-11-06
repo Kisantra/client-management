@@ -10,10 +10,12 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Kisantra\Sso\Sso;
 
 /**
  * Who is on the team, and how the work sits across them.
@@ -133,10 +135,14 @@ class TeamController extends Controller
 
     public function store(Request $request)
     {
+        // With Kisantra Platform, people sign in with their Kisantra account
+        // under this email; a password here would never be used.
+        $platform = Sso::handlesLogin();
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100', 'unique:users,name'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8'],
+            'password' => $platform ? ['prohibited'] : ['required', 'string', 'min:8'],
             'role' => ['nullable', 'string', 'max:60'],
         ], [
             'name.required' => 'Nama anggota wajib diisi.',
@@ -144,12 +150,13 @@ class TeamController extends Controller
             'email.required' => 'Email untuk masuk wajib diisi.',
             'email.unique' => 'Email ini sudah dipakai akun lain.',
             'password.min' => 'Sandi minimal 8 karakter.',
+            'password.prohibited' => 'Sandi diatur di Akun Kisantra.',
         ]);
 
         $user = User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],
-            'password' => $validated['password'],
+            'password' => $platform ? Str::password(32) : $validated['password'],
         ]);
 
         /*
@@ -164,7 +171,9 @@ class TeamController extends Controller
 
         $this->toast(
             $validated['name'].' masuk daftar anggota',
-            'Akunnya bisa dipakai masuk dengan email '.$validated['email'].'.',
+            $platform
+                ? 'Ia masuk dengan Akun Kisantra memakai email '.$validated['email'].'. Pastikan aksesnya ke Client Management sudah diberikan di Kisantra Platform.'
+                : 'Akunnya bisa dipakai masuk dengan email '.$validated['email'].'.',
         );
 
         return to_route('team');
@@ -179,7 +188,7 @@ class TeamController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:80', Rule::unique('users', 'name')->ignore($user->id)],
             'email' => ['sometimes', 'required', 'string', 'lowercase', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
-            'password' => ['nullable', 'string', 'min:8'],
+            'password' => Sso::handlesLogin() ? ['prohibited'] : ['nullable', 'string', 'min:8'],
             'role' => ['nullable', 'string', 'max:60'],
         ], [
             'name.required' => 'Nama anggota wajib diisi.',
@@ -189,6 +198,7 @@ class TeamController extends Controller
             'email.email' => 'Alamat email tidak valid.',
             'email.unique' => 'Email ini sudah dipakai akun lain.',
             'password.min' => 'Sandi minimal 8 karakter.',
+            'password.prohibited' => 'Sandi diatur di Akun Kisantra.',
             'role.max' => 'Peran maksimal 60 karakter.',
         ]);
 
@@ -279,11 +289,14 @@ class TeamController extends Controller
      */
     public function renameName(Request $request): RedirectResponse
     {
+        // With Kisantra Platform the email alone makes the account (see store).
+        $platform = Sso::handlesLogin();
+
         $validated = $request->validate([
             'name' => ['required', 'string', Rule::in($this->pjOnly())],
             'to' => ['required', 'string', 'max:80', Rule::unique('users', 'name')],
-            'email' => ['nullable', 'required_with:password', 'string', 'lowercase', 'email', 'max:255', Rule::unique('users', 'email')],
-            'password' => ['nullable', 'required_with:email', 'string', 'min:8'],
+            'email' => ['nullable', ...($platform ? [] : ['required_with:password']), 'string', 'lowercase', 'email', 'max:255', Rule::unique('users', 'email')],
+            'password' => $platform ? ['prohibited'] : ['nullable', 'required_with:email', 'string', 'min:8'],
             'role' => ['nullable', 'string', 'max:60'],
         ], [
             'name.in' => 'Nama ini tidak ada di daftar PJ.',
@@ -295,6 +308,7 @@ class TeamController extends Controller
             'email.unique' => 'Email ini sudah dipakai akun lain.',
             'password.required_with' => 'Isi sandi awal untuk membuat akunnya.',
             'password.min' => 'Sandi minimal 8 karakter.',
+            'password.prohibited' => 'Sandi diatur di Akun Kisantra.',
             'role.max' => 'Peran maksimal 60 karakter.',
         ]);
 
@@ -302,7 +316,7 @@ class TeamController extends Controller
         $to = trim($validated['to']);
         $email = $validated['email'] ?? null;
 
-        [$moved, $user] = DB::transaction(function () use ($from, $to, $email, $validated) {
+        [$moved, $user] = DB::transaction(function () use ($from, $to, $email, $validated, $platform) {
             $moved = Team::rename($from, $to);
 
             if (blank($email)) {
@@ -312,7 +326,7 @@ class TeamController extends Controller
             $user = User::create([
                 'name' => $to,
                 'email' => $email,
-                'password' => $validated['password'],
+                'password' => $platform ? Str::password(32) : $validated['password'],
             ]);
 
             /* The same footing as an account made from "Tambah Anggota": a
@@ -328,7 +342,7 @@ class TeamController extends Controller
         match (true) {
             $user !== null => $this->toast(
                 $to.' kini punya akun',
-                trim('Bisa masuk dengan email '.$email.'. '.($this->renamed($from, $to, $moved) ?? '')),
+                trim(($platform ? 'Masuk dengan Akun Kisantra memakai email ' : 'Bisa masuk dengan email ').$email.'. '.($this->renamed($from, $to, $moved) ?? '')),
             ),
             $from === $to => $this->toast('Tidak ada yang berubah'),
             default => $this->toast('Nama '.$from.' diganti menjadi '.$to, $this->renamed($from, $to, $moved)),
