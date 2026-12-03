@@ -213,6 +213,27 @@ test('a second run clears what has fallen out of the window but keeps what becam
         ->toBe(['Berita baru', 'Sudah jadi ide']);
 });
 
+test('the sheet never clears a story the app\'s own desk chose', function () {
+    config(['services.news_sheet.days' => 7]);
+
+    NewsItem::create([
+        'title' => 'Pilihan desk',
+        'source' => 'DDTCNews',
+        'published_at' => '2026-09-02 08:00:00',
+        'score' => 10,
+        'fingerprint' => sha1('pilihan desk'),
+        'picked_on' => '2026-09-03',
+    ]);
+
+    fakeSheet([
+        ['02 Sep 2026, 09.00', 'Berita sheet - Ortax', 'https://a', '9', 'Kebijakan', 'x'],
+    ]);
+    $this->artisan('news:sync')->assertSuccessful();
+
+    expect(NewsItem::pluck('title')->sort()->values()->all())
+        ->toBe(['Berita sheet', 'Pilihan desk']);
+});
+
 test('the page shows everything and says what it is showing', function () {
     fakeSheet([
         ['02 Sep 2026, 09.00', 'Berita baru - DDTCNews', 'https://a', '9', 'Kebijakan', 'x'],

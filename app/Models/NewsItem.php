@@ -24,6 +24,7 @@ class NewsItem extends Model
     {
         return [
             'published_at' => 'datetime',
+            'picked_on' => 'date',
         ];
     }
 
@@ -57,7 +58,10 @@ class NewsItem extends Model
             'title' => $this->title,
             'source' => $this->source,
             'category' => $this->category ?: null,
-            'url' => $this->url ?: null,
+            /* The publisher's own page once the desk has opened it; the
+               Google News redirect it arrived with until then. */
+            'url' => $this->article_url ?: ($this->url ?: null),
+            'image' => $this->image_url ?: null,
             'summary' => $this->summary ?: null,
             'publishedAt' => $this->published_at->toDateString(),
             'ideaId' => $this->content_idea_id,

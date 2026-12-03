@@ -166,3 +166,27 @@ it('groups a page into the days its stories ran, newest first', function () {
             ->where('days.1.key', '2026-09-02')
         );
 });
+
+it('keeps a morning\'s edition together, best first, apart from the archive', function () {
+    /* Chosen on the 3rd, though one ran the evening before. */
+    story(['title' => 'Pilihan skor 9', 'score' => 9, 'picked_on' => '2026-09-03', 'published_at' => '2026-09-03 08:00:00']);
+    story(['title' => 'Pilihan skor 10', 'score' => 10, 'picked_on' => '2026-09-03', 'published_at' => '2026-09-02 20:00:00']);
+    /* The old sheet's stories, on the same day and the day before. */
+    story(['title' => 'Arsip hari ini', 'score' => 10, 'published_at' => '2026-09-03 07:00:00']);
+    story(['title' => 'Arsip kemarin', 'score' => 9, 'published_at' => '2026-09-02 09:00:00']);
+
+    $this->get(route('content.news'))
+        ->assertInertia(fn ($page) => $page
+            ->has('days', 3)
+            ->where('days.0.key', '2026-09-03:pilihan')
+            ->where('days.0.date', '2026-09-03')
+            ->where('days.0.edition', true)
+            ->where('days.0.items.0.title', 'Pilihan skor 10')
+            ->where('days.0.items.1.title', 'Pilihan skor 9')
+            ->where('days.1.key', '2026-09-03')
+            ->where('days.1.edition', false)
+            ->where('days.1.items.0.title', 'Arsip hari ini')
+            ->where('days.2.key', '2026-09-02')
+            ->where('days.2.items.0.title', 'Arsip kemarin')
+        );
+});

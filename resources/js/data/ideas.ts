@@ -33,6 +33,8 @@ export type NewsRow = {
     /** The pipeline's own bucket: Kebijakan, Regulasi, DJP/Operasional. */
     category: string | null;
     url: string | null;
+    /** The publisher's cover picture, for stories the desk opened. */
+    image: string | null;
     summary: string | null;
     publishedAt: string;
     ideaId: number | null;
