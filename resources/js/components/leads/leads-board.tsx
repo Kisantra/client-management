@@ -1,10 +1,11 @@
 import { Link, router } from '@inertiajs/react';
 import { Check, MoreHorizontal, Paperclip } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { toast } from 'sonner';
 import { ChannelIcon } from '@/components/leads/channel-icon';
 import { STAGE_DOT } from '@/components/leads/stage-mark';
+import { StageMoveDialog } from '@/components/leads/stage-move-dialog';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -50,6 +51,13 @@ type Carried = {
     grabY: number;
 };
 
+/** A move waiting on its document, kept through the dialog's exit. */
+type Gate = {
+    lead: Lead;
+    stage: string;
+    open: boolean;
+};
+
 type Props = {
     columns: BoardColumn[];
     loadMore: (stage: string, per: number) => void;
@@ -66,6 +74,7 @@ type Props = {
 export function LeadsBoard({ columns, loadMore }: Props) {
     const [carried, setCarried] = useState<Carried | null>(null);
     const [over, setOver] = useState<string | null>(null);
+    const [gate, setGate] = useState<Gate | null>(null);
 
     const requirementFor = useStageRequirement();
 
@@ -81,17 +90,11 @@ export function LeadsBoard({ columns, loadMore }: Props) {
         const requirement = requirementFor(toStage);
 
         /*
-         | A gated stage cannot be entered from here: the document that proves
-         | the move belongs with the lead, not dropped into a column.
+         | A gated stage asks for its document on the spot, in the same dialog
+         | the lead's own page uses, so the drop is not wasted on a detour.
          */
         if (requirement) {
-            toast.error(`${requirement.label} belum dilampirkan`, {
-                description: `Buka ${lead.company} untuk melampirkannya sebelum pindah tahap.`,
-                action: {
-                    label: 'Buka lead',
-                    onClick: () => router.visit(leadShow(lead.id)),
-                },
-            });
+            setGate({ lead, stage: toStage, open: true });
 
             return;
         }
@@ -240,11 +243,11 @@ export function LeadsBoard({ columns, loadMore }: Props) {
     };
 
     return (
-        <>
+        <div>
             <div
                 ref={scroller}
                 className={cn(
-                    'scroll-slim -mx-4 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6',
+                    'scroll-slim -mx-4 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6 md:scrollbar-none',
                     /* A finger swipes column to column on a phone; the edge
                        auto-scroll during a drag must not be snapped back. */
                     carried
@@ -312,7 +315,10 @@ export function LeadsBoard({ columns, loadMore }: Props) {
                                     </p>
                                 </header>
 
-                                <div className="scroll-slim flex max-h-[38rem] flex-col gap-2 overflow-y-auto px-2.5 pt-1 pb-2.5">
+                                {/* Relative so the cards' sr-only labels are
+                                    clipped here; positioned against the page
+                                    instead, they stretch it far below the board. */}
+                                <div className="scroll-slim relative flex max-h-[38rem] flex-col gap-2 overflow-y-auto px-2.5 pt-1 pb-2.5">
                                     {isTarget ? (
                                         <p className="rounded-lg border border-dashed border-primary bg-card/60 px-3 py-5 text-center text-xs font-bold text-primary-deep">
                                             Lepas di sini
@@ -384,6 +390,8 @@ export function LeadsBoard({ columns, loadMore }: Props) {
                 </div>
             </div>
 
+            <BoardRail board={scroller} />
+
             {/* Carried above everything, out of the column's own scroll box. */}
             {carried
                 ? createPortal(
@@ -408,7 +416,98 @@ export function LeadsBoard({ columns, loadMore }: Props) {
                       document.body,
                   )
                 : null}
-        </>
+
+            <StageMoveDialog
+                open={gate?.open ?? false}
+                onOpenChange={(next) => {
+                    if (!next) {
+                        setGate((held) => held && { ...held, open: false });
+                    }
+                }}
+                toStage={gate?.stage ?? null}
+                leadId={gate?.lead.id ?? 0}
+                company={gate?.lead.company ?? ''}
+            />
+        </div>
+    );
+}
+
+/**
+ * The board's horizontal scrollbar, pinned to the bottom of the screen.
+ *
+ * The columns run taller than most screens, so the board's own bar sits below
+ * the fold, out of reach exactly when it is needed. This is a second pane of
+ * the same width, kept in step both ways, that sticks to the viewport's edge
+ * while the board is in view. On a phone a finger swipes instead, and the
+ * snapping there would fight a bar dragged by hand, so it starts at md.
+ */
+function BoardRail({ board }: { board: RefObject<HTMLDivElement | null> }) {
+    const rail = useRef<HTMLDivElement>(null);
+    const [reach, setReach] = useState(0);
+    const [needed, setNeeded] = useState(false);
+
+    useEffect(() => {
+        const pane = board.current;
+        const track = rail.current;
+
+        if (!pane || !track) {
+            return;
+        }
+
+        /*
+         | The rail sits inside the page's padding, where the board bleeds
+         | past it, so it is narrower by that much. Its spacer gives it the
+         | same travel as the board, which keeps one offset valid for both.
+         */
+        const measure = () => {
+            const travel = pane.scrollWidth - pane.clientWidth;
+
+            setReach(travel + track.clientWidth);
+            setNeeded(travel > 1);
+        };
+
+        /* Setting the same offset back fires nothing, so the two cannot
+           chase each other; the tolerance absorbs subpixel rounding. */
+        const follow = (from: HTMLElement, to: HTMLElement) => () => {
+            if (Math.abs(to.scrollLeft - from.scrollLeft) >= 1) {
+                to.scrollLeft = from.scrollLeft;
+            }
+        };
+
+        const fromBoard = follow(pane, track);
+        const fromRail = follow(track, pane);
+
+        const observer = new ResizeObserver(measure);
+        observer.observe(pane);
+        observer.observe(track);
+
+        if (pane.firstElementChild) {
+            observer.observe(pane.firstElementChild);
+        }
+
+        measure();
+        pane.addEventListener('scroll', fromBoard, { passive: true });
+        track.addEventListener('scroll', fromRail, { passive: true });
+
+        return () => {
+            observer.disconnect();
+            pane.removeEventListener('scroll', fromBoard);
+            track.removeEventListener('scroll', fromRail);
+        };
+    }, [board]);
+
+    return (
+        <div
+            ref={rail}
+            aria-hidden
+            tabIndex={-1}
+            className={cn(
+                'scroll-rail sticky bottom-0 z-10 hidden overflow-x-auto overflow-y-hidden bg-background/90 py-2 backdrop-blur-sm',
+                needed && 'md:block',
+            )}
+        >
+            <div style={{ width: reach }} className="h-px" />
+        </div>
     );
 }
 

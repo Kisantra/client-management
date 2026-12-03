@@ -545,6 +545,43 @@
         background: transparent;
     }
 
+    /* A board's rail: the one way across with a mouse, so unlike the panes
+       above it stays drawn, on a track of its own, thick enough to grab. */
+    @supports not selector(::-webkit-scrollbar) {
+        .scroll-rail {
+            scrollbar-color: color-mix(
+                    in srgb,
+                    var(--foreground) 26%,
+                    transparent
+                )
+                var(--neutral-soft);
+        }
+    }
+
+    .scroll-rail::-webkit-scrollbar {
+        height: 10px;
+    }
+
+    .scroll-rail::-webkit-scrollbar-track {
+        background: var(--neutral-soft);
+        border-radius: 999px;
+    }
+
+    .scroll-rail::-webkit-scrollbar-thumb {
+        background-color: color-mix(
+            in srgb,
+            var(--foreground) 24%,
+            transparent
+        );
+        border-radius: 999px;
+        transition: background-color 150ms ease-out;
+    }
+
+    .scroll-rail::-webkit-scrollbar-thumb:hover,
+    .scroll-rail::-webkit-scrollbar-thumb:active {
+        background-color: color-mix(in srgb, var(--primary) 70%, transparent);
+    }
+
     @media (prefers-reduced-motion: reduce) {
         .animate-settle,
         .animate-draw-up,
@@ -556,5 +593,15 @@
         .animate-dwell {
             animation: none;
         }
+    }
+}
+
+/* A pane whose own bar is drawn somewhere else, as the board's rail is. A
+   utility rather than a class so it can take a breakpoint. */
+@utility scrollbar-none {
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+        display: none;
     }
 }
