@@ -99,6 +99,15 @@ return [
     ],
 
     /*
+     | Claude reads the news feed: it scores each story found on Google News
+     | for whether the team should make content from it. Without a key the
+     | feed can still be gathered, just not judged. See config/news.php.
+     */
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+    ],
+
+    /*
      | DeepSeek writes the reading of the figures in Laporan Performa — the
      | executive summary, the findings and what to do about them. It never
      | supplies a number: every figure in that report is computed here and

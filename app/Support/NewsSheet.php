@@ -23,7 +23,7 @@ use RuntimeException;
  *    sheet, silently — and 21 rows use a second format entirely.
  *  - The links are Google News redirects. A story that arrives twice arrives
  *    under two different URLs, so the link cannot identify anything; the
- *    fingerprint of a normalised title can.
+ *    fingerprint of a normalised title can (see Headline).
  *  - The publisher exists only as the tail of the title, after the last dash.
  *  - The pipeline's scores are not stable. The same story has been scored 7
  *    one day and 10 the next, so a row is refreshed on every sync rather than
@@ -126,9 +126,9 @@ class NewsSheet
         }
 
         return [
-            'fingerprint' => $this->fingerprint($title),
-            'title' => $this->headline($title),
-            'source' => $this->publisher($title),
+            'fingerprint' => Headline::fingerprint($title),
+            'title' => Headline::title($title),
+            'source' => Headline::publisher($title),
             'category' => $this->clean($cells['Kategori'] ?? null, 48),
             'score' => (int) ($cells['Skor'] ?? 0),
             'url' => $this->clean($cells['Link'] ?? null),
@@ -156,81 +156,6 @@ class NewsSheet
         }
 
         return null;
-    }
-
-    /**
-     * The publisher, which the sheet only records as the tail of the title.
-     *
-     * Some outlets carry a dash of their own ("IKPI | Ikatan Konsultan Pajak
-     * Indonesia"), so the split is on the last one, and a tail long enough to
-     * be part of the headline is not a publisher at all.
-     */
-    private function publisher(string $title): string
-    {
-        $cut = mb_strrpos($title, ' - ');
-
-        if ($cut === false) {
-            return 'Tanpa sumber';
-        }
-
-        $tail = trim(mb_substr($title, $cut + 3));
-
-        return $tail === '' || mb_strlen($tail) > 60 ? 'Tanpa sumber' : $tail;
-    }
-
-    /**
-     * The headline with the outlet's own tags taken off the end of it.
-     *
-     * Google News sometimes appends two of them, not one — "… - MUI - Majelis
-     * Ulama Indonesia", "… - radarutara.disway.id - Disway", "… - Market -
-     * Bloomberg Technoz". Taking only the last leaves a headline ending in a
-     * bare domain, which reads as a bug on the page.
-     *
-     * So after the publisher comes off, further trailing segments come off too
-     * — but only single tokens. A segment with a space in it ("- Sebuah
-     * Tinjauan") is part of the headline, and stripping it would be this class
-     * rewriting the news.
-     */
-    private function headline(string $title): string
-    {
-        if ($this->publisher($title) === 'Tanpa sumber') {
-            return mb_substr($title, 0, 512);
-        }
-
-        $head = trim(mb_substr($title, 0, (int) mb_strrpos($title, ' - ')));
-
-        for ($i = 0; $i < 2; $i++) {
-            $cut = mb_strrpos($head, ' - ');
-
-            if ($cut === false) {
-                break;
-            }
-
-            $tail = trim(mb_substr($head, $cut + 3));
-
-            if (mb_strlen($tail) > 30 || preg_match('/\s/u', $tail) === 1) {
-                break;
-            }
-
-            $head = trim(mb_substr($head, 0, $cut));
-        }
-
-        return mb_substr($head, 0, 512);
-    }
-
-    /**
-     * What makes two rows the same story.
-     *
-     * Case, punctuation and runs of space are thrown away before hashing,
-     * because the pipeline does not always reproduce a headline character for
-     * character between mornings.
-     */
-    private function fingerprint(string $title): string
-    {
-        $key = mb_strtolower($title);
-        $key = preg_replace('/[^\p{L}\p{N}]+/u', ' ', $key) ?? $key;
-
-        return sha1(trim($key));
     }
 
     private function clean(?string $value, ?int $limit = null): ?string

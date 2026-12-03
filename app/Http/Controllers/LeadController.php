@@ -25,9 +25,6 @@ class LeadController extends Controller
     /** Cards loaded per board column before the column asks for more. */
     private const PER_COLUMN = 20;
 
-    /** A running client is read on the Clients page, not in the pipeline here. */
-    private const GRADUATED = 'client';
-
     public function index(Request $request): Response
     {
         $filters = $this->filters($request);
@@ -322,7 +319,7 @@ class LeadController extends Controller
     {
         return array_values(array_filter(
             Pipeline::forClient(),
-            fn (array $stage) => $stage['key'] !== self::GRADUATED,
+            fn (array $stage) => $stage['key'] !== Lead::GRADUATED,
         ));
     }
 
@@ -369,7 +366,7 @@ class LeadController extends Controller
     private function matching(array $filters)
     {
         return Lead::query()
-            ->where('stage', '!=', self::GRADUATED)
+            ->where('stage', '!=', Lead::GRADUATED)
             ->when($filters['status'] === 'mandek', fn ($query) => $query->stalled())
             ->when($filters['channel'] !== 'semua', fn ($query) => $query->where('channel', $filters['channel']))
             ->when($filters['dari'], fn ($query, $from) => $query->whereDate('entered_at', '>=', $from))

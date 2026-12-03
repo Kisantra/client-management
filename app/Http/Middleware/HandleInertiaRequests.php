@@ -86,6 +86,8 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            /* The name under the icon once the app is on a phone. */
+            'shortName' => config('app.short_name'),
             'auth' => [
                 'user' => $request->user(),
             ],
@@ -116,7 +118,9 @@ class HandleInertiaRequests extends Middleware
 
             // Sidebar badges: what each module actually holds right now.
             'counts' => fn () => $request->user() ? [
-                'leads' => Lead::active()->count(),
+                /* What the Leads page opens on: running clients live on the
+                   Client page, so counting them here inflates the badge. */
+                'leads' => Lead::active()->where('stage', '!=', Lead::GRADUATED)->count(),
                 /* Deal counts too, because the Client page holds both — a
                    rail badge that disagrees with the page behind it is a
                    broken promise, not a second opinion. */

@@ -35,6 +35,16 @@
         <link rel="icon" href="/favicon.ico" sizes="any">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
+        {{-- Installable on a phone: Android reads the manifest, iOS reads the
+             apple-* tags. The bar above the app takes the page ground. --}}
+        <link rel="manifest" href="{{ route('manifest', absolute: false) }}">
+        <meta name="theme-color" content="#f7f9f8" media="(prefers-color-scheme: light)">
+        <meta name="theme-color" content="#0c1513" media="(prefers-color-scheme: dark)">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-title" content="{{ config('app.short_name') }}">
+        <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
         @fonts
 
         @viteReactRefresh

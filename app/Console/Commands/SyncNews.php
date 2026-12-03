@@ -78,6 +78,10 @@ class SyncNews extends Command
             ? null
             : NewsItem::query()
                 ->whereNull('content_idea_id')
+                /* The app's own desk writes to this table too; a story it
+                   chose was never in the sheet and is not the sheet's to
+                   clear. */
+                ->whereNull('picked_on')
                 ->where(fn ($q) => $q->where('published_at', '<', $since)
                     ->orWhereNotIn('fingerprint', $rows->pluck('fingerprint'))
                     ->orWhereNull('fingerprint'));

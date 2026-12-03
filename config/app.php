@@ -16,6 +16,13 @@ return [
     'name' => env('APP_NAME', 'Laravel'),
 
     /*
+    | The name under the icon once the app is installed on a phone. Home
+    | screens cut a label off at about twelve characters, so it is kept
+    | short rather than derived from the full name.
+    */
+    'short_name' => env('APP_SHORT_NAME', 'Kisantra'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------

@@ -61,6 +61,8 @@ it('leaves running clients to the Clients page', function () {
             ->has('rows.data', 1)
             ->has('stages', 5)
             ->where('stages.4.key', 'deal')
+            // The sidebar badge agrees with the page it opens.
+            ->where('counts.leads', 1)
         );
 
     $this->get(route('leads', ['tahap' => 'client']))

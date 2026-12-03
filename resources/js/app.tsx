@@ -6,6 +6,7 @@ import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import { listenForInstallOffer } from '@/lib/install';
 
 configureEcho({
     broadcaster: 'reverb',
@@ -41,3 +42,6 @@ createInertiaApp({
 
 // This will set light / dark mode on load...
 initializeTheme();
+
+// Chrome offers an install once, early; keep it for the Pasang di HP page.
+listenForInstallOffer();
