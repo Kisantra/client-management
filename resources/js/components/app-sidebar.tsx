@@ -3,11 +3,13 @@ import {
     Briefcase,
     CalendarDays,
     ChartNoAxesColumn,
-    LayoutGrid,
     FileText,
     History,
+    LayoutGrid,
+    Lightbulb,
     Mail,
-    Settings,
+    Newspaper,
+    ScrollText,
     Users,
     UsersRound,
 } from 'lucide-react';
@@ -40,19 +42,31 @@ import {
     settings as letterSettings,
     templates as letterTemplates,
 } from '@/routes/letters';
-import { edit as editProfile } from '@/routes/profile';
 import type { NavGroup, SharedProps } from '@/types';
 
 /**
- * `counts` comes from the server on every page, so every badge on the rail
- * is a real total.
+ * The rail in three groups, one per kind of work: the pipeline of leads,
+ * clients and their letters; the content that feeds it, in the order a piece
+ * runs (a story comes in, becomes an idea, goes on the calendar, is
+ * measured); and the team's own records. The pipeline comes first because it
+ * is where the team spends the day. Where a page sits says what it is for.
+ *
+ * Personal settings are not here. They belong to the person, not the work,
+ * and live in the account menu at the foot of the rail.
+ *
+ * `counts` comes from the server on every page, so every count on the rail is
+ * a real total.
  */
 function buildNav(counts: SharedProps['counts']): NavGroup[] {
     return [
         {
-            label: 'Menu',
             items: [
                 { title: 'Dashboard', href: dashboard(), icon: LayoutGrid },
+            ],
+        },
+        {
+            label: 'Pipeline',
+            items: [
                 {
                     title: 'Leads',
                     href: leads(),
@@ -66,56 +80,58 @@ function buildNav(counts: SharedProps['counts']): NavGroup[] {
                     badge: counts?.clients ?? 0,
                 },
                 {
-                    title: 'Konten',
-                    href: content(),
-                    icon: CalendarDays,
-                    badge: counts?.content ?? 0,
-                    section: '/content',
-                    children: [
-                        { title: 'Kalender', href: content() },
-                        {
-                            title: 'Ide Konten',
-                            href: contentIdeas(),
-                            section: '/content/ide',
-                            badge: counts?.ideas ?? 0,
-                        },
-                        {
-                            title: 'Brief Harian',
-                            href: contentBrief(),
-                            section: '/content/brief',
-                        },
-                        {
-                            title: 'Berita Terbaru',
-                            href: contentNews(),
-                            section: '/content/berita',
-                        },
-                    ],
-                },
-                {
-                    title: 'Performa',
-                    href: performance(),
-                    icon: ChartNoAxesColumn,
-                },
-                {
                     title: 'Surat',
                     href: letters(),
                     icon: Mail,
                     // Drafts: what is begun and not yet sent.
                     badge: counts?.letters ?? 0,
-                    section: '/surat',
                     children: [
                         { title: 'Daftar Surat', href: letters() },
                         {
                             title: 'Template',
                             href: letterTemplates(),
-                            section: '/surat/template',
                         },
                         {
                             title: 'Pengaturan',
                             href: letterSettings(),
-                            section: '/surat/pengaturan',
                         },
                     ],
+                },
+            ],
+        },
+        {
+            label: 'Konten',
+            items: [
+                {
+                    title: 'Berita Terbaru',
+                    href: contentNews(),
+                    icon: Newspaper,
+                    section: '/content/berita',
+                },
+                {
+                    title: 'Brief Harian',
+                    href: contentBrief(),
+                    icon: ScrollText,
+                    section: '/content/brief',
+                },
+                {
+                    title: 'Ide Konten',
+                    href: contentIdeas(),
+                    icon: Lightbulb,
+                    section: '/content/ide',
+                    badge: counts?.ideas ?? 0,
+                },
+                {
+                    title: 'Kalender',
+                    href: content(),
+                    icon: CalendarDays,
+                    // Still in production: everything not yet live.
+                    badge: counts?.content ?? 0,
+                },
+                {
+                    title: 'Performa',
+                    href: performance(),
+                    icon: ChartNoAxesColumn,
                 },
             ],
         },
@@ -137,12 +153,6 @@ function buildNav(counts: SharedProps['counts']): NavGroup[] {
                     href: team(),
                     icon: UsersRound,
                     badge: counts?.team ?? 0,
-                },
-                {
-                    title: 'Pengaturan',
-                    href: editProfile(),
-                    icon: Settings,
-                    section: '/settings',
                 },
             ],
         },

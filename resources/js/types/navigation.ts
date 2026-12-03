@@ -29,6 +29,7 @@ export type NavItem = {
 };
 
 export type NavGroup = {
-    label: string;
+    /** Absent for the rail's first row, which belongs to no section. */
+    label?: string;
     items: NavItem[];
 };
