@@ -24,6 +24,9 @@ class Lead extends Model
     /** The stages where the client has signed and Project Management takes over. */
     public const SIGNED = ['deal', 'client'];
 
+    /** A running client is read on the Clients page, not in the lead pipeline. */
+    public const GRADUATED = 'client';
+
     protected $guarded = [];
 
     protected function casts(): array
