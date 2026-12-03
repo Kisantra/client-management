@@ -7,14 +7,21 @@ use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * A story worth knowing about: a regulation, an announcement, an issue the
  * audience is asking about. Raw material for the calendar, not part of it.
  *
- * Filled by `news:sync` from the team's pipeline sheet, which is why the same
- * story can arrive more than once: the fingerprint of its headline, not its
- * link, is what says it has been seen before.
+ * Filled by `news:collect`, the app's own desk, and before it by `news:sync`
+ * from the team's old pipeline sheet, which is why the same story can arrive
+ * more than once: the fingerprint of its headline, not its link, is what
+ * says it has been seen before.
+ *
+ * The casts below make these dates, not the strings their columns hold.
+ *
+ * @property Carbon $published_at
+ * @property Carbon|null $picked_on
  */
 class NewsItem extends Model
 {
