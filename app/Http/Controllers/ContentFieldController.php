@@ -103,7 +103,7 @@ class ContentFieldController extends Controller
                 'value.date' => ['required', 'date'],
                 'value.time' => ['nullable', 'date_format:H:i'],
             ],
-            'reference_url' => ['value' => ['nullable', 'url', 'max:255']],
+            'reference_url' => ['value' => ['nullable', 'url', 'max:2048']],
             /* One channel's address at a time. A blank address is not an
                error: it is how a link that was wrong gets taken back. */
             'link' => [
