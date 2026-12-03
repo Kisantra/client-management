@@ -75,6 +75,8 @@ export type TeamMember = {
 
 export type SharedProps = {
     name: string;
+    /** The name under the icon once the app is installed on a phone. */
+    shortName: string;
     auth: Auth;
     sidebarOpen: boolean;
     pipeline: SharedPipeline;

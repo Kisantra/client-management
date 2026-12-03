@@ -9,6 +9,7 @@ use App\Http\Controllers\ContentFieldController;
 use App\Http\Controllers\ContentIdeaController;
 use App\Http\Controllers\ContentStatusController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\InstallController;
 use App\Http\Controllers\LeadAttachmentController;
 use App\Http\Controllers\LeadClosureController;
 use App\Http\Controllers\LeadController;
@@ -25,6 +26,7 @@ use App\Http\Controllers\LetterPdfController;
 use App\Http\Controllers\LetterSettingsController;
 use App\Http\Controllers\LetterSignerController;
 use App\Http\Controllers\LetterTemplateController;
+use App\Http\Controllers\ManifestController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PerformanceController;
@@ -36,6 +38,9 @@ use App\Http\Controllers\TeamController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
+/* Fetched by the browser without the session, so outside the auth group. */
+Route::get('manifest.webmanifest', ManifestController::class)->name('manifest');
+
 /*
  | The front door. This is an in-house tool with nothing to show a stranger,
  | so the root is a doorway rather than a page: it sends you to the work if you
@@ -46,6 +51,9 @@ Route::get('/', fn () => redirect()->route(Auth::check() ? 'dashboard' : 'login'
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+
+    /* The app's address as a QR code, for the install guide on a laptop. */
+    Route::get('pasang/qr.svg', InstallController::class)->name('install.qr');
 
     Route::get('leads', [LeadController::class, 'index'])->name('leads');
     Route::post('leads', [LeadController::class, 'store'])->name('leads.store');

@@ -14,6 +14,7 @@ import {
     UsersRound,
 } from 'lucide-react';
 import { AppSwitcher } from '@/components/app-switcher';
+import { InstallGuide, InstallGuideRow } from '@/components/install-guide';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
 import {
@@ -164,25 +165,35 @@ export function AppSidebar() {
     const navGroups = buildNav(counts);
 
     return (
-        <Sidebar collapsible="icon" variant="inset">
-            {/*
-             | Three zones, each closed by a hairline: who this is (and the door to the
-             | company's other apps), where you
-             | can go, and who you are. The rail is taller than the list of
-             | places, and without the rules the leftover space read as
-             | something missing rather than as room to spare.
-             */}
-            <SidebarHeader className="border-b border-sidebar-border pb-2">
-                <AppSwitcher />
-            </SidebarHeader>
+        <>
+            <Sidebar collapsible="icon" variant="inset">
+                {/*
+                 | Three zones, each closed by a hairline: who this is (and
+                 | the door to the company's other apps), where you can go,
+                 | and who you are. The rail is taller than the list of
+                 | places, and without the rules the leftover space read as
+                 | something missing rather than as room to spare.
+                 */}
+                <SidebarHeader className="border-b border-sidebar-border pb-2">
+                    <AppSwitcher />
+                </SidebarHeader>
 
-            <SidebarContent className="gap-5 pt-2">
-                <NavMain groups={navGroups} />
-            </SidebarContent>
+                <SidebarContent className="gap-5 pt-2">
+                    <NavMain groups={navGroups} />
+                </SidebarContent>
 
-            <SidebarFooter className="border-t border-sidebar-border pt-2">
-                <NavUser />
-            </SidebarFooter>
-        </Sidebar>
+                {/* The install guide sits just above the account: a place
+                    about this device rather than about the work. */}
+                <SidebarFooter className="gap-1 border-t border-sidebar-border pt-2">
+                    <InstallGuideRow />
+                    <NavUser />
+                </SidebarFooter>
+            </Sidebar>
+
+            {/* Outside the rail: on a phone the rail is a sheet that is not
+                drawn until opened, and the guide is opened from the
+                dashboard there. */}
+            <InstallGuide />
+        </>
     );
 }

@@ -86,6 +86,8 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            /* The name under the icon once the app is on a phone. */
+            'shortName' => config('app.short_name'),
             'auth' => [
                 'user' => $request->user(),
             ],
