@@ -10,19 +10,6 @@ export function times(lift: number): string {
     return `${lift >= 10 ? nf.format(Math.round(lift)) : nf1.format(lift)}×`;
 }
 
-/** Rupiah at report scale: 47.500.000 reads as Rp 48 jt. */
-export function money(value: number): string {
-    if (value === 0) {
-        return 'Rp 0';
-    }
-
-    if (value >= 1_000_000_000) {
-        return `Rp ${nf1.format(value / 1_000_000_000)} M`;
-    }
-
-    return `Rp ${nf.format(Math.round(value / 1_000_000))} jt`;
-}
-
 /**
  * The report's card: the dashboard panel's surface, with room in the header
  * for the control that changes what the card shows.

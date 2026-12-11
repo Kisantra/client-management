@@ -24,15 +24,17 @@
         ? '–'
         : number_format((float) $value, $decimals, ',', '.');
 
-    /** Rupiah as the app writes it everywhere else: Rp 1,2 m · Rp 450 jt. */
-    $rp = function ($value) {
-        if (! $value) {
-            return 'Rp 0';
+    /** Match shortRupiah on screen: abbreviate only when the label stays exact. */
+    $rp = function (int $value) use ($n) {
+        foreach ([1_000_000_000 => 'm', 1_000_000 => 'jt'] as $scale => $unit) {
+            if ($value >= $scale && $value % intdiv($scale, 100) === 0) {
+                $amount = rtrim(rtrim($n($value / $scale, 2), '0'), ',');
+
+                return 'Rp '.$amount.' '.$unit;
+            }
         }
 
-        return $value >= 1_000_000_000
-            ? 'Rp '.number_format($value / 1_000_000_000, 1, ',', '.').' m'
-            : 'Rp '.number_format(round($value / 1_000_000), 0, ',', '.').' jt';
+        return 'Rp '.$n($value);
     };
 
     /** A bar's width, floored so a non-zero value never renders as nothing. */

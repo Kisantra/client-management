@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { formatAverage } from '@/data/clients';
 import type { ClientSummary } from '@/data/clients';
 import { shortRupiah } from '@/data/leads';
 
@@ -50,9 +51,7 @@ export function ClientLedger({
                     count > 0 ? (
                         <>
                             rata-rata{' '}
-                            <span data-numeric>
-                                {shortRupiah(summary.average)}
-                            </span>{' '}
+                            <span data-numeric>{formatAverage(summary)}</span>{' '}
                             dari <span data-numeric>{count}</span> yang sudah
                             deal
                         </>

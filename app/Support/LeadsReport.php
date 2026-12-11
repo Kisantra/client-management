@@ -117,7 +117,7 @@ final class LeadsReport
                 - $arrived->filter(fn (Lead $lead) => $lead->stage === 'client')->count(),
             'value' => (int) $arrived->sum('value'),
             'wonValue' => (int) $won->sum('value'),
-            'typicalValue' => (int) round(PerformanceReport::median($arrived->pluck('value'))),
+            'typicalValue' => PerformanceReport::median($arrived->pluck('value')),
             'conversion' => $arrived->isEmpty()
                 ? null
                 : round(($arrived->filter(fn (Lead $lead) => $this->reached($lead) >= Pipeline::index('client'))->count() / $arrived->count()) * 100, 1),

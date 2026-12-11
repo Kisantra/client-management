@@ -235,7 +235,7 @@ class ClientController extends Controller
      * person turns the strip into that channel's or that person's own ledger.
      *
      * @param  Builder<Lead>  $matching
-     * @return array<string, int|string|null>
+     * @return array<string, int|float|string|null>
      */
     private function summary(Builder $matching): array
     {
@@ -268,7 +268,7 @@ class ClientController extends Controller
             'activeCount' => (clone $matching)->where('stage', 'client')->count(),
             'dealCount' => (clone $matching)->where('stage', 'deal')->count(),
             'value' => $value,
-            'average' => $count === 0 ? 0 : (int) round($value / $count),
+            'average' => $count === 0 ? 0 : $value / $count,
             'newThisMonth' => (clone $matching)
                 ->whereDate('stage_changed_at', '>=', $thisMonth->toDateString())
                 ->count(),
