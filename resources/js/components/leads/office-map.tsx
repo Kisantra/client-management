@@ -1,13 +1,12 @@
 import { MapPin } from 'lucide-react';
 import { lazy, Suspense, useSyncExternalStore } from 'react';
-import type { ComponentProps } from 'react';
+import type { OfficePoint } from '@/components/leads/office-coordinates';
 import { cn } from '@/lib/utils';
 
-export type OfficePoint = { lat: number; lng: number } | null;
-
-type Props = {
+export type OfficeMapProps = {
     point: OfficePoint;
     onChange: (point: OfficePoint) => void;
+    recenter?: boolean;
     /** Detail view: the pin is shown, not edited. */
     readOnly?: boolean;
     className?: string;
@@ -32,7 +31,7 @@ function useIsClient(): boolean {
     );
 }
 
-export function OfficeMap(props: Props) {
+export function OfficeMap(props: OfficeMapProps) {
     const client = useIsClient();
     const frame = (
         <MapFrame readOnly={props.readOnly} className={props.className} />
@@ -44,7 +43,7 @@ export function OfficeMap(props: Props) {
 
     return (
         <Suspense fallback={frame}>
-            <LeafletMap {...(props as ComponentProps<typeof LeafletMap>)} />
+            <LeafletMap {...props} />
         </Suspense>
     );
 }

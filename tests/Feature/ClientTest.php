@@ -77,6 +77,15 @@ it('lists only active clients, with the figures that measure them', function () 
         );
 });
 
+it('keeps fractional rupiah in the average client value', function () {
+    client(['value' => 1_500_000]);
+    client(['value' => 1_500_001]);
+
+    $this->get(route('clients'))->assertInertia(fn ($page) => $page
+        ->where('summary.value', 3_000_001)
+        ->where('summary.average', 1_500_000.5));
+});
+
 it('counts a signed deal as a client, but never as an active one', function () {
     client();
     client([

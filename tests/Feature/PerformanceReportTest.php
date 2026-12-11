@@ -306,6 +306,29 @@ it('hands over a PDF named for the period it covers', function () {
         ->and($body)->toContain('Manrope');
 });
 
+it('keeps the half rupiah between the middle two lead values', function () {
+    arrivedLead(['value' => 1_500_000]);
+    arrivedLead(['value' => 1_500_001]);
+
+    expect(quarter()->toArray()['summary']['typicalValue'])->toBe(1_500_000.5);
+});
+
+it('prints the exact pipeline value in the quarterly report', function (int $amount, string $label) {
+    arrivedLead(['value' => $amount]);
+
+    $report = PerformanceReport::make('2026-09', 3)->toArray();
+    $report['leads'] = quarter()->toArray();
+
+    $this->view('reports.performance', ['report' => $report, 'analysis' => null])
+        ->assertSeeText($label.' nilai pipeline');
+})->with([
+    [1_500_000, 'Rp 1,5 jt'],
+    [47_500_000, 'Rp 47,5 jt'],
+    [450_000, 'Rp 450.000'],
+    [1_500_001, 'Rp 1.500.001'],
+    [1_250_000_000, 'Rp 1,25 m'],
+]);
+
 /*
  | The model reads figures; it never supplies one. With no key, no network or
  | no patience, the report is still the whole report.

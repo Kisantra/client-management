@@ -1,14 +1,15 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Crosshair, MapPin, X } from 'lucide-react';
+import { Crosshair, X } from 'lucide-react';
+import { useEffect } from 'react';
 import { MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet';
+import type { OfficeMapProps } from '@/components/leads/office-map';
 import { cn } from '@/lib/utils';
-
-export type OfficePoint = { lat: number; lng: number } | null;
 
 /** Samarinda: where the firm works, so the map opens on home ground. */
 const DEFAULT_CENTER: [number, number] = [-0.5022, 117.1536];
 const DEFAULT_ZOOM = 12;
+const OFFICE_ZOOM = 16;
 
 /**
  * The pin is drawn here rather than using Leaflet's bundled PNG: the default
@@ -28,15 +29,27 @@ const pin = L.divIcon({
     `,
 });
 
-function ClickToPlace({ onPick }: { onPick: (point: OfficePoint) => void }) {
-    useMapEvents({
-        click: (event) => {
-            onPick({
-                lat: Number(event.latlng.lat.toFixed(6)),
-                lng: Number(event.latlng.lng.toFixed(6)),
-            });
-        },
+function MapPlacement({ point, recenter, onChange }: OfficeMapProps) {
+    const map = useMapEvents({
+        click: (event) => onChange(event.latlng.wrap()),
     });
+    const lat = point?.lat;
+    const lng = point?.lng;
+
+    useEffect(() => {
+        if (!recenter || lat === undefined || lng === undefined) {
+            return;
+        }
+
+        // Wait for a pause so typing a longitude does not visit every intermediate digit.
+        const timer = window.setTimeout(() => {
+            map.setView([lat, lng], Math.max(map.getZoom(), OFFICE_ZOOM), {
+                animate: false,
+            });
+        }, 300);
+
+        return () => window.clearTimeout(timer);
+    }, [map, recenter, lat, lng]);
 
     return null;
 }
@@ -48,15 +61,10 @@ function ClickToPlace({ onPick }: { onPick: (point: OfficePoint) => void }) {
 export default function OfficeMapLeaflet({
     point,
     onChange,
+    recenter = false,
     readOnly = false,
     className,
-}: {
-    point: OfficePoint;
-    onChange: (point: OfficePoint) => void;
-    /** Detail view: the pin is shown, not edited. */
-    readOnly?: boolean;
-    className?: string;
-}) {
+}: OfficeMapProps) {
     return (
         <div className={cn('flex flex-col gap-2', className)}>
             {/* isolate: Leaflet's panes climb to z-index 400+, and without their
@@ -69,7 +77,7 @@ export default function OfficeMapLeaflet({
             >
                 <MapContainer
                     center={point ? [point.lat, point.lng] : DEFAULT_CENTER}
-                    zoom={point ? 16 : DEFAULT_ZOOM}
+                    zoom={point ? OFFICE_ZOOM : DEFAULT_ZOOM}
                     scrollWheelZoom={false}
                     /* Credited below the map instead: on a phone Leaflet's own
                        attribution box sat under the placement hint. */
@@ -86,7 +94,13 @@ export default function OfficeMapLeaflet({
                         maxZoom={19}
                         referrerPolicy="strict-origin-when-cross-origin"
                     />
-                    {readOnly ? null : <ClickToPlace onPick={onChange} />}
+                    {readOnly ? null : (
+                        <MapPlacement
+                            point={point}
+                            recenter={recenter}
+                            onChange={onChange}
+                        />
+                    )}
                     {point ? (
                         <Marker
                             position={[point.lat, point.lng]}
@@ -95,12 +109,7 @@ export default function OfficeMapLeaflet({
                             autoPan
                             eventHandlers={{
                                 dragend: (event) => {
-                                    const next = event.target.getLatLng();
-
-                                    onChange({
-                                        lat: Number(next.lat.toFixed(6)),
-                                        lng: Number(next.lng.toFixed(6)),
-                                    });
+                                    onChange(event.target.getLatLng().wrap());
                                 },
                             }}
                         />
@@ -122,16 +131,6 @@ export default function OfficeMapLeaflet({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                 {readOnly ? null : point ? (
                     <>
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-2.5 py-1 font-bold text-primary-deep">
-                            <MapPin
-                                className="size-3.5"
-                                strokeWidth={2.5}
-                                aria-hidden
-                            />
-                            <span data-numeric>
-                                {point.lat}, {point.lng}
-                            </span>
-                        </span>
                         <span className="text-muted-foreground">
                             Seret pin untuk menggeser.
                         </span>
@@ -148,12 +147,7 @@ export default function OfficeMapLeaflet({
                             Hapus titik
                         </button>
                     </>
-                ) : (
-                    <span className="text-muted-foreground">
-                        Belum ada titik. Klik lokasinya di peta, lalu geser pin
-                        kalau perlu digeser sedikit.
-                    </span>
-                )}
+                ) : null}
                 <a
                     href="https://www.openstreetmap.org/copyright"
                     target="_blank"

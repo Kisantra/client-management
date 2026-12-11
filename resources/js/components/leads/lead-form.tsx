@@ -6,8 +6,12 @@ import { AttachmentField } from '@/components/leads/attachment-field';
 import type { Attachment } from '@/components/leads/attachment-field';
 import { ChannelIcon } from '@/components/leads/channel-icon';
 import { Field, FormSection } from '@/components/leads/form-field';
+import {
+    formatOfficeCoordinates,
+    parseOfficeCoordinates,
+} from '@/components/leads/office-coordinates';
+import type { OfficePoint } from '@/components/leads/office-coordinates';
 import { OfficeMap } from '@/components/leads/office-map';
-import type { OfficePoint } from '@/components/leads/office-map';
 import { STAGE_DOT } from '@/components/leads/stage-mark';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -100,7 +104,7 @@ export type EditableLead = {
     npwp: string | null;
     address: string | null;
     city: string | null;
-    office: { lat: number; lng: number } | null;
+    office: OfficePoint;
     channel: ChannelKey;
     source: string | null;
     /** The piece on the calendar the source names, when it is one. */
@@ -159,7 +163,16 @@ export function LeadForm({
 
     const [address, setAddress] = useState(lead?.address ?? '');
     const [city, setCity] = useState(lead?.city ?? '');
-    const [office, setOffice] = useState<OfficePoint>(lead?.office ?? null);
+    const [coordinates, setCoordinates] = useState(() => ({
+        text: formatOfficeCoordinates(lead?.office ?? null),
+        recenter: false,
+    }));
+    const [coordinatesTouched, setCoordinatesTouched] = useState(false);
+    const office = parseOfficeCoordinates(coordinates.text);
+    const invalidCoordinates =
+        coordinates.text.trim() !== '' && office === null;
+    const coordinateMessage =
+        'Masukkan lintang dari -90 sampai 90 dan bujur dari -180 sampai 180, misalnya -0.5022, 117.1536.';
 
     // A service the firm has since renamed still has to edit cleanly.
     const listed = lead === null || services.includes(lead.service);
@@ -205,6 +218,10 @@ export function LeadForm({
     const [contractOpen, setContractOpen] = useState(false);
 
     const [errors, setErrors] = useState<Errors>({});
+    const officeError =
+        coordinatesTouched && invalidCoordinates
+            ? coordinateMessage
+            : (errors.office_lat ?? errors.office_lng);
     const [saving, setSaving] = useState(false);
 
     const numericValue = Number(value.replace(/\D/g, ''));
@@ -298,6 +315,11 @@ export function LeadForm({
         event.preventDefault();
 
         const next: Errors = {};
+
+        if (invalidCoordinates) {
+            next.office = coordinateMessage;
+            setCoordinatesTouched(true);
+        }
 
         if (!company.trim()) {
             next.company = 'Nama client wajib diisi.';
@@ -615,17 +637,44 @@ export function LeadForm({
                             </Field>
 
                             <Field
-                                id="office-map"
-                                label="Titik di peta"
+                                id="office-coordinates"
+                                label="Koordinat kantor"
                                 optional
-                                className="sm:col-span-2"
-                                hint="Klik untuk menandai, lalu seret pin kalau perlu digeser. Dipakai untuk merencanakan kunjungan."
+                                hint="Ketik atau tempel lintang, lalu bujur. Peta akan berpindah ke titiknya."
+                                error={officeError}
                             >
-                                <OfficeMap
-                                    point={office}
-                                    onChange={setOffice}
+                                <Input
+                                    id="office-coordinates"
+                                    value={coordinates.text}
+                                    onChange={(event) =>
+                                        setCoordinates({
+                                            text: event.target.value,
+                                            recenter: true,
+                                        })
+                                    }
+                                    onBlur={() => setCoordinatesTouched(true)}
+                                    placeholder="-0.5022, 117.1536"
+                                    autoComplete="off"
+                                    spellCheck={false}
+                                    aria-invalid={Boolean(officeError)}
+                                    aria-describedby={
+                                        officeError
+                                            ? 'office-coordinates-error'
+                                            : 'office-coordinates-hint'
+                                    }
                                 />
                             </Field>
+                            <OfficeMap
+                                className="sm:col-span-2"
+                                point={office}
+                                recenter={coordinates.recenter}
+                                onChange={(point) =>
+                                    setCoordinates({
+                                        text: formatOfficeCoordinates(point),
+                                        recenter: false,
+                                    })
+                                }
+                            />
                         </FormSection>
 
                         <FormSection
