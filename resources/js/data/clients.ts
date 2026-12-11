@@ -1,6 +1,8 @@
 import type { ChannelKey } from '@/data/dashboard';
 import type { Lead } from '@/data/leads';
 
+import { rupiah, shortRupiah } from '@/data/leads';
+
 /**
  * A client is a lead that has been signed: either already running, or dealt
  * and not started yet. The row keeps every lead fact and adds the handful that
@@ -38,6 +40,27 @@ export type ClientSummary = {
     fastestDays: number | null;
     needsContact: number;
 };
+
+/** A fractional rupiah that cannot be written in whole sen stays a fraction. */
+export function formatAverage({
+    value,
+    count,
+    average,
+}: ClientSummary): string {
+    if (count === 0) {
+        return shortRupiah(0);
+    }
+
+    const remainder = value % count;
+
+    if ((remainder * 100) % count === 0) {
+        return shortRupiah(average);
+    }
+
+    const whole = (value - remainder) / count;
+
+    return `${rupiah.format(whole)} + ${remainder}/${count} rupiah`;
+}
 
 /** One bar in a rail: how many clients a channel or a person accounts for. */
 export type Share = {

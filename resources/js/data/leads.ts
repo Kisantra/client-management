@@ -111,16 +111,21 @@ export type FollowUp = {
 export const rupiah = new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
 });
 
-/** Compact rupiah for dense columns: "Rp 42 jt". */
+/** Abbreviate millions and billions only when two decimal places keep the amount exact. */
 export function shortRupiah(value: number): string {
-    if (value >= 1_000_000_000) {
-        return `Rp ${(value / 1_000_000_000).toLocaleString('id-ID', { maximumFractionDigits: 1 })} m`;
+    if (value >= 1_000_000_000 && value % 10_000_000 === 0) {
+        return `Rp ${(value / 1_000_000_000).toLocaleString('id-ID')} m`;
     }
 
-    return `Rp ${Math.round(value / 1_000_000).toLocaleString('id-ID')} jt`;
+    if (value >= 1_000_000 && value % 10_000 === 0) {
+        return `Rp ${(value / 1_000_000).toLocaleString('id-ID')} jt`;
+    }
+
+    return rupiah.format(value);
 }
 
 const entryFormat = new Intl.DateTimeFormat('id-ID', {

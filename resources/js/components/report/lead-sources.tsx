@@ -5,11 +5,11 @@ import {
     ReportEmpty,
     ReportSection,
     Segmented,
-    money,
     nf,
 } from '@/components/report/report-section';
 import { CHANNEL_LABELS } from '@/data/dashboard';
 import type { ChannelKey } from '@/data/dashboard';
+import { shortRupiah } from '@/data/leads';
 import { cn } from '@/lib/utils';
 
 export type LeadSource = {
@@ -76,7 +76,7 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
     const read = (row: LeadSource) =>
         metric === 'leads' ? row.leads : row.value;
     const format = (value: number) =>
-        metric === 'leads' ? nf.format(value) : money(value);
+        metric === 'leads' ? nf.format(value) : shortRupiah(value);
 
     const rows = [...sources].sort((a, b) => read(b) - read(a));
     const total = rows.reduce((sum, row) => sum + read(row), 0);
@@ -265,7 +265,7 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
                                                 </span>
                                                 <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                                                     {metric === 'leads'
-                                                        ? money(row.value)
+                                                        ? shortRupiah(row.value)
                                                         : `${nf.format(row.leads)} lead`}
                                                     {row.clients > 0
                                                         ? ` · ${nf.format(row.clients)} kini client`
@@ -297,7 +297,7 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
                         adds up the legend by hand. */}
                     <dl className="mt-5 grid grid-cols-3 gap-3 border-t border-border pt-4">
                         <Fact label="Lead" value={nf.format(leads)} />
-                        <Fact label="Estimasi" value={money(worth)} />
+                        <Fact label="Estimasi" value={shortRupiah(worth)} />
                         <Fact
                             label="Kini client"
                             value={nf.format(clients)}
