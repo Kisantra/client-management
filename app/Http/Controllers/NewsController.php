@@ -37,7 +37,16 @@ class NewsController extends Controller
     {
         $filters = $this->filters($request);
 
+        /*
+         | A morning's edition stays together under the morning it was chosen
+         | for, best first; the old sheet's stories keep the day they ran.
+         | Ordered in the query rather than after it, so an edition is never
+         | split across a page boundary by stories published in between.
+         */
         $items = $this->matching($filters)
+            ->orderByRaw('coalesce(picked_on, date(published_at)) desc')
+            ->orderByRaw('case when picked_on is null then 1 else 0 end')
+            ->orderByRaw('case when picked_on is null then 0 else score end desc')
             ->orderByDesc('published_at')
             ->orderByDesc('id')
             ->simplePaginate(self::PER_PAGE)
@@ -135,17 +144,26 @@ class NewsController extends Controller
     }
 
     /**
-     * The page's stories, cut into the days they ran.
+     * The page's stories, cut into mornings and days.
+     *
+     * A story the desk chose belongs to the edition of the morning it was
+     * chosen for, even when it ran the evening before; the sheet's stories
+     * belong to the day they ran. The two never share a group, because one
+     * is a choice somebody stands behind and the other is an archive.
      *
      * @param  Collection<int, NewsItem>  $rows
-     * @return array<int, array{key: string, count: int, items: array<int, array<string, mixed>>}>
+     * @return array<int, array{key: string, date: string, edition: bool, count: int, items: array<int, array<string, mixed>>}>
      */
     private function days(Collection $rows): array
     {
         return $rows
-            ->groupBy(fn (NewsItem $item) => $item->published_at->toDateString())
-            ->map(fn (Collection $items, string $day) => [
-                'key' => $day,
+            ->groupBy(fn (NewsItem $item) => $item->picked_on !== null
+                ? $item->picked_on->toDateString().':pilihan'
+                : $item->published_at->toDateString())
+            ->map(fn (Collection $items, string $key) => [
+                'key' => $key,
+                'date' => substr($key, 0, 10),
+                'edition' => str_ends_with($key, ':pilihan'),
                 'count' => $items->count(),
                 'items' => $items->map(fn (NewsItem $item) => $item->toRow())->values()->all(),
             ])
@@ -225,7 +243,7 @@ class NewsController extends Controller
             $idea = ContentIdea::create([
                 'title' => $news->title,
                 'note' => $news->summary,
-                'source_url' => $news->url,
+                'source_url' => $news->article_url ?: $news->url,
                 'author' => $request->user()->name,
             ]);
 

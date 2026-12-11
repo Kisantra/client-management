@@ -9,9 +9,12 @@ use App\Http\Controllers\ContentFieldController;
 use App\Http\Controllers\ContentIdeaController;
 use App\Http\Controllers\ContentStatusController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\InstallController;
+use App\Http\Controllers\LeadAttachmentController;
 use App\Http\Controllers\LeadClosureController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\LeadFollowUpController;
+use App\Http\Controllers\LeadHandoffController;
 use App\Http\Controllers\LeadNoteController;
 use App\Http\Controllers\LeadStageController;
 use App\Http\Controllers\LetterCancelController;
@@ -23,6 +26,7 @@ use App\Http\Controllers\LetterPdfController;
 use App\Http\Controllers\LetterSettingsController;
 use App\Http\Controllers\LetterSignerController;
 use App\Http\Controllers\LetterTemplateController;
+use App\Http\Controllers\ManifestController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PerformanceController;
@@ -33,6 +37,9 @@ use App\Http\Controllers\SocialVideoController;
 use App\Http\Controllers\TeamController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+
+/* Fetched by the browser without the session, so outside the auth group. */
+Route::get('manifest.webmanifest', ManifestController::class)->name('manifest');
 
 /*
  | The front door. This is an in-house tool with nothing to show a stranger,
@@ -45,6 +52,9 @@ Route::get('/', fn () => redirect()->route(Auth::check() ? 'dashboard' : 'login'
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
+    /* The app's address as a QR code, for the install guide on a laptop. */
+    Route::get('pasang/qr.svg', InstallController::class)->name('install.qr');
+
     Route::get('leads', [LeadController::class, 'index'])->name('leads');
     Route::post('leads', [LeadController::class, 'store'])->name('leads.store');
     Route::get('leads/create', [LeadController::class, 'create'])->name('leads.create');
@@ -55,6 +65,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/', [LeadController::class, 'update'])->name('leads.update');
 
         Route::post('stage', [LeadStageController::class, 'store'])->name('leads.stage.store');
+        Route::post('serah-terima', [LeadHandoffController::class, 'store'])->name('leads.handoff.store');
+
+        /* Lead files sit on the private disk, so they are opened through here. */
+        Route::get('lampiran/{attachment}', [LeadAttachmentController::class, 'show'])
+            ->whereNumber('attachment')
+            ->name('leads.attachments.show');
 
         Route::post('closure', [LeadClosureController::class, 'store'])->name('leads.closure.store');
         Route::delete('closure', [LeadClosureController::class, 'destroy'])->name('leads.closure.destroy');
@@ -71,6 +87,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::get('clients', [ClientController::class, 'index'])->name('clients');
+    Route::delete('clients', [ClientController::class, 'destroy'])->name('clients.destroy');
     Route::get('content', [ContentController::class, 'index'])->name('content');
     Route::post('content', [ContentController::class, 'store'])->name('content.store');
     Route::get('content/create', [ContentController::class, 'create'])->name('content.create');

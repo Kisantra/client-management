@@ -44,7 +44,7 @@ class ContentIdeaController extends Controller
             'title' => ['required', 'string', 'max:140'],
             'channel' => ['nullable', Rule::in(ContentPlan::channelKeys())],
             'note' => ['nullable', 'string', 'max:1000'],
-            'source_url' => ['nullable', 'url', 'max:255'],
+            'source_url' => ['nullable', 'url', 'max:2048'],
         ], [
             'title.required' => 'Tulis dulu idenya, satu kalimat cukup.',
             'channel.in' => 'Channel itu tidak dikenal.',

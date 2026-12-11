@@ -1,15 +1,19 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Briefcase, Plus, Search, X } from 'lucide-react';
+import { Briefcase, Plus, Search, Trash2, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ClientLedger } from '@/components/clients/client-ledger';
 import { ClientsTable } from '@/components/clients/clients-table';
 import type { ClientSort } from '@/components/clients/clients-table';
 import { ContentList } from '@/components/clients/content-list';
 import { ShareList } from '@/components/clients/share-list';
-import { CountChip } from '@/components/count-chip';
 import { Panel } from '@/components/dashboard/panel';
 import { FilterSelect } from '@/components/filter-select';
+import { ChannelIcon } from '@/components/leads/channel-icon';
+import { ConfirmDialog } from '@/components/letters/confirm-dialog';
 import { ListPager } from '@/components/list-pager';
+import { MultiFilterSelect } from '@/components/multi-filter-select';
+import { PeriodFilter } from '@/components/period-filter';
+import type { Period } from '@/components/period-filter';
 import { Button } from '@/components/ui/button';
 import type {
     Client,
@@ -17,34 +21,53 @@ import type {
     ContentShare,
     Share,
 } from '@/data/clients';
+import type { ChannelKey } from '@/data/dashboard';
 import { rupiah } from '@/data/leads';
 import { clients } from '@/routes';
+import { destroy as clientsDestroy } from '@/routes/clients';
 import { create as leadsCreate } from '@/routes/leads';
 
 const SORTS: { key: ClientSort; label: string }[] = [
     { key: 'sejak', label: 'Paling baru jadi client' },
-    { key: 'kontak', label: 'Paling lama tak dihubungi' },
+    { key: 'kontrak', label: 'Kontrak paling dekat habis' },
     { key: 'nilai', label: 'Nilai terbesar' },
     { key: 'nama', label: 'Nama A–Z' },
+];
+
+/** Read against the day each became a client; the server holds the same list. */
+const PERIODS = [
+    'minggu-ini',
+    'minggu-lalu',
+    'bulan-ini',
+    'bulan-lalu',
+    'kuartal',
+    'tahun',
+    '30hari',
+    '90hari',
+    'semua',
 ];
 
 type Filters = {
     q: string;
     layanan: string;
-    channel: string;
+    /** The channels picked; empty means every channel. */
+    channel: string[];
     /** A person's name, 'tanpa' for the unassigned, or 'semua'. */
     pj: string;
     urut: ClientSort;
+    periode: string;
+    /** Set only for a custom range: YYYY-MM-DD. */
+    dari: string;
+    sampai: string;
 };
 
 type Props = {
     filters: Filters;
+    period: Period;
     /** Active clients before any filter: decides which empty state shows. */
     total: number;
-    /** Days without contact after which a client counts as due a call. */
-    /** Days without contact each stage tolerates, keyed by stage. */
-    contactThreshold: Record<string, number>;
-    stageLabels: Record<string, string>;
+    /** Days before its end that a contract counts as running out. */
+    endingSoonDays: number;
     summary: ClientSummary;
     channels: Share[];
     owners: Share[];
@@ -63,9 +86,9 @@ type Props = {
 /** Only the parameters that differ from the default ride in the URL. */
 const DEFAULTS: Record<string, string> = {
     layanan: 'semua',
-    channel: 'semua',
     pj: 'semua',
     urut: 'sejak',
+    periode: 'semua',
 };
 
 /** The form opens on the last stage: a client that predates the tool. */
@@ -73,9 +96,9 @@ const addClient = leadsCreate({ query: { tahap: 'client' } });
 
 export default function Clients({
     filters,
+    period,
     total,
-    contactThreshold,
-    stageLabels,
+    endingSoonDays,
     summary,
     channels,
     owners,
@@ -86,14 +109,66 @@ export default function Clients({
     /** The one control that types faster than the server can answer. */
     const [query, setQuery] = useState(filters.q);
     const typing = useRef<ReturnType<typeof setTimeout> | null>(null);
+    /* Ticked ahead of the server too: a second box ticked before the first
+       answer lands must add to the pick, not replace it. */
+    const [channelPick, setChannelPick] = useState(filters.channel);
+
+    /*
+     | Picked for deletion, on this page only: a filter or page change starts
+     | the pick again, so nothing out of sight is ever deleted by surprise.
+     */
+    const [selected, setSelected] = useState<Set<number>>(() => new Set());
+    /* What the dialog asks about, fixed when it opens: clearing the pick on
+       success must not rewrite it to "0 client" while it fades out. */
+    const [doomed, setDoomed] = useState<Client[]>([]);
+    const [confirming, setConfirming] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+
+    const pickable = rows.data.filter((client) => client.locked === null);
+    const picked = pickable.filter((client) => selected.has(client.id));
+
+    const toggle = (id: number) =>
+        setSelected((current) => {
+            const next = new Set(current);
+
+            if (!next.delete(id)) {
+                next.add(id);
+            }
+
+            return next;
+        });
+
+    const toggleAll = (pick: boolean) =>
+        setSelected(
+            pick ? new Set(pickable.map((client) => client.id)) : new Set(),
+        );
+
+    const remove = () => {
+        router.delete(clientsDestroy().url, {
+            data: { ids: doomed.map((client) => client.id) },
+            preserveScroll: true,
+            onStart: () => setDeleting(true),
+            onFinish: () => setDeleting(false),
+            onSuccess: () => {
+                setSelected(new Set());
+                setConfirming(false);
+            },
+        });
+    };
 
     const go = (patch: Record<string, string | number | null>) => {
+        setSelected(new Set());
+
         const next: Record<string, string> = {
             q: query,
             layanan: filters.layanan,
-            channel: filters.channel,
+            // One comma-joined parameter rather than `channel[0]=…&channel[1]=…`.
+            channel: channelPick.join(','),
             pj: filters.pj,
             urut: filters.urut,
+            periode: filters.periode,
+            dari: filters.dari,
+            sampai: filters.sampai,
         };
 
         for (const [key, value] of Object.entries(patch)) {
@@ -131,15 +206,16 @@ export default function Clients({
     const hasFilters =
         filters.q !== '' ||
         filters.layanan !== 'semua' ||
-        filters.channel !== 'semua' ||
-        filters.pj !== 'semua';
+        filters.channel.length > 0 ||
+        filters.pj !== 'semua' ||
+        filters.periode !== 'semua';
 
     const reset = () => {
         setQuery('');
+        setChannelPick([]);
+        setSelected(new Set());
         router.get(clients.url(), {}, { preserveScroll: true, replace: true });
     };
-
-    const acrossChannels = channels.reduce((sum, item) => sum + item.count, 0);
 
     return (
         <>
@@ -170,13 +246,11 @@ export default function Clients({
                                     </>
                                 ) : null}
                             </span>
-                            {summary.needsContact > 0 ? (
+                            {summary.expired > 0 ? (
                                 <span className="font-semibold text-destructive">
                                     ·{' '}
-                                    <span data-numeric>
-                                        {summary.needsContact}
-                                    </span>{' '}
-                                    perlu disapa
+                                    <span data-numeric>{summary.expired}</span>{' '}
+                                    kontrak sudah habis
                                 </span>
                             ) : null}
                             <span
@@ -188,46 +262,42 @@ export default function Clients({
                         </p>
                     </div>
 
-                    <Button size="lg" className="shadow-teal" asChild>
-                        <Link href={addClient}>
-                            <Plus strokeWidth={2} aria-hidden />
-                            Tambah Client
-                        </Link>
-                    </Button>
+                    {/* The window sits up here, not in the toolbar: it scopes
+                        the figures below as well as the list. */}
+                    <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
+                        <PeriodFilter
+                            period={period}
+                            options={PERIODS}
+                            heading="Menjadi client"
+                            months
+                            className="h-10 flex-1 sm:flex-none"
+                            onChange={(next) =>
+                                go({
+                                    periode: next.periode,
+                                    dari: next.dari ?? null,
+                                    sampai: next.sampai ?? null,
+                                })
+                            }
+                        />
+
+                        <Button size="lg" className="shadow-teal" asChild>
+                            <Link href={addClient}>
+                                <Plus strokeWidth={2} aria-hidden />
+                                Tambah Client
+                            </Link>
+                        </Button>
+                    </div>
                 </div>
 
                 <ClientLedger
                     summary={summary}
-                    threshold={contactThreshold}
-                    stageLabels={stageLabels}
-                    onNeedsContact={() => go({ urut: 'kontak' })}
+                    endingSoonDays={endingSoonDays}
+                    onContracts={() => go({ urut: 'kontrak' })}
                 />
-
-                {/* Channel chips double as the read of where clients come from:
-                    the counts stay visible whichever one is chosen. */}
-                <div className="-mx-1 overflow-x-auto px-1 pb-1">
-                    <div className="flex min-w-max gap-2.5">
-                        <CountChip
-                            label="Semua channel"
-                            count={acrossChannels}
-                            active={filters.channel === 'semua'}
-                            onClick={() => go({ channel: 'semua' })}
-                        />
-                        {channels.map((channel) => (
-                            <CountChip
-                                key={channel.key}
-                                label={channel.label}
-                                count={channel.count}
-                                active={filters.channel === channel.key}
-                                onClick={() => go({ channel: channel.key })}
-                            />
-                        ))}
-                    </div>
-                </div>
 
                 {/* Container-less: every control carries its own edge. On a
                     phone the search takes the first row and the rest pair up. */}
-                <div className="-mt-2 grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
+                <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
                     <label className="col-span-2 flex min-w-0 items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2.5 text-muted-foreground shadow-lift transition-[box-shadow,border-color] focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-ring/40 sm:col-span-1 sm:max-w-xs sm:flex-1">
                         <Search
                             className="size-4 shrink-0"
@@ -243,6 +313,29 @@ export default function Clients({
                             className="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-[0.8438rem]"
                         />
                     </label>
+
+                    {/* The channel list doubles as the read of where clients
+                        come from: its counts stay whole whichever are picked. */}
+                    <MultiFilterSelect
+                        label="Channel"
+                        allLabel="Semua channel"
+                        noun="channel"
+                        value={channelPick}
+                        onChange={(picked) => {
+                            setChannelPick(picked);
+                            go({ channel: picked.join(',') });
+                        }}
+                        options={channels.map((channel) => ({
+                            value: channel.key,
+                            label: channel.label,
+                            count: channel.count,
+                            icon: (
+                                <ChannelIcon
+                                    channel={channel.key as ChannelKey}
+                                />
+                            ),
+                        }))}
+                    />
 
                     <FilterSelect
                         label="Layanan"
@@ -284,7 +377,7 @@ export default function Clients({
                         <button
                             type="button"
                             onClick={reset}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-2.5 text-[0.8438rem] font-bold text-muted-foreground underline decoration-transparent underline-offset-4 transition-colors hover:text-destructive hover:decoration-current sm:justify-start"
+                            className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-2.5 text-[0.8438rem] font-bold text-muted-foreground underline decoration-transparent underline-offset-4 transition-colors hover:text-destructive hover:decoration-current sm:justify-start"
                         >
                             <X
                                 className="size-3.5"
@@ -302,16 +395,10 @@ export default function Clients({
                             className="size-1.5 rounded-full bg-destructive"
                             aria-hidden
                         />
-                        Angka merah
+                        Tanda merah
                     </span>{' '}
-                    = belum dihubungi lebih lama dari batas tahapnya —{' '}
-                    {Object.entries(contactThreshold)
-                        .map(
-                            ([stage, days]) =>
-                                `${stageLabels[stage] ?? stage} ${days} hari`,
-                        )
-                        .join(' · ')}
-                    .
+                    = kontraknya sudah lewat tanggal berakhir. Client tanpa
+                    durasi kontrak tercatat sebagai on spot.
                 </p>
 
                 {total === 0 ? (
@@ -329,6 +416,10 @@ export default function Clients({
                                 rows={rows.data}
                                 sort={filters.urut}
                                 onSort={(urut) => go({ urut })}
+                                endingSoonDays={endingSoonDays}
+                                selected={selected}
+                                onToggle={toggle}
+                                onToggleAll={toggleAll}
                             />
                         </div>
 
@@ -365,6 +456,76 @@ export default function Clients({
                         </div>
                     </section>
                 )}
+
+                {/* Below the list, held to the bottom of the screen while the
+                    list scrolls under it: placed above, it would push the rows
+                    down the moment the first one is picked. */}
+                {picked.length > 0 ? (
+                    <div className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 -mt-2 flex justify-center">
+                        <div
+                            role="region"
+                            aria-label="Client terpilih"
+                            className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card py-2.5 pr-2.5 pl-4 shadow-lift"
+                        >
+                            <p className="text-[0.8438rem] font-bold">
+                                <span data-numeric>{picked.length}</span> client
+                                dipilih
+                                {picked.length < pickable.length ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleAll(true)}
+                                        className="ml-3 font-semibold text-primary-deep underline decoration-transparent underline-offset-4 transition-colors hover:decoration-current"
+                                    >
+                                        Pilih semua di halaman ini
+                                    </button>
+                                ) : null}
+                            </p>
+                            <div className="flex gap-2">
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => toggleAll(false)}
+                                >
+                                    Batal pilih
+                                </Button>
+                                {/* Ink to start it; red waits in the dialog,
+                                    on the step that destroys. */}
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => {
+                                        setDoomed(picked);
+                                        setConfirming(true);
+                                    }}
+                                    className="bg-ink-panel text-white hover:bg-ink-panel/90"
+                                >
+                                    <Trash2 strokeWidth={2} aria-hidden />
+                                    Hapus
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                ) : null}
+
+                <ConfirmDialog
+                    open={confirming}
+                    onOpenChange={setConfirming}
+                    title={`Hapus ${doomed.length} client?`}
+                    description="Beserta catatan, lampiran, follow-up, riwayat tahap, dan draft suratnya. Penghapusan ini permanen dan tidak bisa dibatalkan."
+                    action={`Hapus ${doomed.length} client`}
+                    busy={deleting}
+                    destructive
+                    onConfirm={remove}
+                >
+                    <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto rounded-lg bg-neutral-soft p-3 text-[0.8438rem] font-semibold">
+                        {doomed.map((client) => (
+                            <li key={client.id} className="truncate">
+                                {client.company}
+                            </li>
+                        ))}
+                    </ul>
+                </ConfirmDialog>
 
                 {/* The evaluation lens, after the day's work: which content
                     ended in a client, and who is holding them. */}

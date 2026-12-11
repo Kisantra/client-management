@@ -18,6 +18,9 @@ pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
 
+/* Google News and Claude, faked for the news desk's tests. */
+require_once __DIR__.'/Support/news.php';
+
 /*
 |--------------------------------------------------------------------------
 | Expectations

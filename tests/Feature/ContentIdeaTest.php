@@ -5,6 +5,7 @@ use App\Models\ContentIdea;
 use App\Models\NewsItem;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 
 beforeEach(function () {
     Carbon::setTestNow(Carbon::parse('2026-08-20'));
@@ -133,4 +134,47 @@ it('turns a news story into an idea once, and only once', function () {
     $idea->delete();
 
     expect($news->fresh()->content_idea_id)->toBeNull();
+});
+
+it('keeps a Google News link longer than 255 characters, from the story to the piece', function () {
+    /* Three links in four on the feed run this long (Watchpost #22): the
+       story held it, the idea refused it with a 500, and the calendar form
+       would have refused it next. */
+    $link = 'https://news.google.com/rss/articles/'.str_repeat('CBMizAFBVV95cUxQ', 20).'?oc=5';
+
+    $news = NewsItem::create([
+        'title' => 'Revisi Perda pajak dan retribusi daerah',
+        'source' => 'Regulasi',
+        'url' => $link,
+        'published_at' => Carbon::today(),
+    ]);
+
+    $this->post(route('content.news.idea', $news))->assertRedirect();
+
+    $idea = ContentIdea::sole();
+
+    expect($idea->source_url)->toBe($link)
+        ->and(mb_strlen($link))->toBeGreaterThan(255);
+
+    // Scheduling it carries the same link into the piece as its reference.
+    $this->post(route('content.store'), [
+        'title' => $idea->title,
+        'channels' => ['instagram'],
+        'type' => 'single_photo',
+        'scheduled_for' => Carbon::today()->addDays(2)->toDateString(),
+        'status' => 'draft',
+        'reference_url' => $idea->source_url,
+        'idea_id' => $idea->id,
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    expect(Content::sole()->reference_url)->toBe($link);
+});
+
+it('gives a copied link as much room as the column it is copied from', function () {
+    /* SQLite stores an over-long string without complaint, so the 500 above
+       only shows on MySQL. Comparing the columns catches it here too. */
+    $feedLink = Schema::getColumnType('news_items', 'url');
+
+    expect(Schema::getColumnType('content_ideas', 'source_url'))->toBe($feedLink)
+        ->and(Schema::getColumnType('contents', 'reference_url'))->toBe($feedLink);
 });

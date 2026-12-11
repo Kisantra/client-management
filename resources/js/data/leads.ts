@@ -75,6 +75,46 @@ export type LeadDetail = Lead & {
     closedNote: string | null;
     /** The piece on the calendar it came from, when the source is one. */
     contentId: number | null;
+    contract: Contract | null;
+};
+
+/** The stages where the client has signed and Project Management takes over. */
+export const SIGNED_STAGES = ['deal', 'client'];
+
+/** A signed client's term. Absent for a client engaged on the spot. */
+export type Contract = {
+    months: number;
+    /** First and last day of the term, as sent: YYYY-MM-DD. */
+    start: string;
+    end: string;
+    /** Days until the last day; negative once it has passed. */
+    daysLeft: number;
+};
+
+/** "12 bulan", or "2 tahun" when the months make whole years. */
+export function contractLength(months: number): string {
+    return months >= 12 && months % 12 === 0
+        ? `${months / 12} tahun`
+        : `${months} bulan`;
+}
+
+/** Where a signed client stands in Project Management. */
+export type Handoff = {
+    status: 'antre' | 'terkirim' | 'lengkap' | 'batal' | 'gagal';
+    /** Project Management already had this client; the deal joined it. */
+    matched: boolean;
+    clientUrl: string | null;
+    /** The project the tax team opened for this deal. */
+    projectName: string | null;
+    projectUrl: string | null;
+    sentAt: string | null;
+    completedAt: string | null;
+    completedBy: string | null;
+    withdrawnAt: string | null;
+    error: string | null;
+    attempts: number;
+    /** Out of automatic tries: only the button sends it again. */
+    exhausted: boolean;
 };
 
 export type StageStep = {

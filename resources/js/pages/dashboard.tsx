@@ -16,6 +16,7 @@ import { StatTile } from '@/components/dashboard/stat-tile';
 import { MiniBars, MiniLine, MiniRing } from '@/components/dashboard/stat-viz';
 import { TeamLoad } from '@/components/dashboard/team-load';
 import type { TeamLoadData } from '@/components/dashboard/team-load';
+import { InstallHint } from '@/components/install-hint';
 import { Button } from '@/components/ui/button';
 import { clients, content, dashboard, leads } from '@/routes';
 import { create as leadsCreate } from '@/routes/leads';
@@ -184,6 +185,8 @@ export default function Dashboard({
                         </Button>
                     </div>
                 </div>
+
+                <InstallHint />
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
                     <StatTile

@@ -28,7 +28,7 @@ class ContentRequest extends FormRequest
             'published_at' => ['nullable', 'date'],
             'owner' => ['nullable', 'string', 'max:80'],
             'brief' => ['nullable', 'string', 'max:3000'],
-            'reference_url' => ['nullable', 'url', 'max:255'],
+            'reference_url' => ['nullable', 'url', 'max:2048'],
             'caption' => ['nullable', 'string', 'max:8000'],
 
             /*

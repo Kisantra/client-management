@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 class Lead extends Model
@@ -20,6 +21,12 @@ class Lead extends Model
     /** Stopped: not won, and no longer expected to move. */
     public const CLOSED = 'tidak_lanjut';
 
+    /** The stages where the client has signed and Project Management takes over. */
+    public const SIGNED = ['deal', 'client'];
+
+    /** A running client is read on the Clients page, not in the lead pipeline. */
+    public const GRADUATED = 'client';
+
     protected $guarded = [];
 
     protected function casts(): array
@@ -30,7 +37,10 @@ class Lead extends Model
             'last_contact_at' => 'date',
             'stalled_at' => 'date',
             'closed_at' => 'date',
+            'contract_start' => 'date',
+            'contract_ends_at' => 'date',
             'value' => 'integer',
+            'contract_months' => 'integer',
             'office_lat' => 'float',
             'office_lng' => 'float',
         ];
@@ -50,6 +60,33 @@ class Lead extends Model
                 : Carbon::parse($lead->stage_changed_at);
 
             $lead->stalled_at = $changed->copy()->addDays(Pipeline::threshold($lead->stage));
+
+            // A twelve-month contract from 1 January runs through 31 December.
+            $lead->contract_ends_at = $lead->contract_months && $lead->contract_start
+                ? Carbon::parse($lead->contract_start)->addMonthsNoOverflow($lead->contract_months)->subDay()
+                : null;
+        });
+
+        /*
+         | Signing and un-signing are what Project Management hears about.
+         | The stage dialog, the edit form, an issued letter, closing and
+         | reopening all end in a save, so this is the one place that notices
+         | instead of five that each have to remember. `updated` still has the
+         | old values in getOriginal(), which is what makes the comparison.
+         */
+        static::created(function (Lead $lead) {
+            if ($lead->isSigned()) {
+                Handoff::follow($lead);
+            }
+        });
+
+        static::updated(function (Lead $lead) {
+            $was = $lead->getOriginal('status') !== self::CLOSED
+                && in_array($lead->getOriginal('stage'), self::SIGNED, true);
+
+            if ($was !== $lead->isSigned()) {
+                Handoff::follow($lead);
+            }
         });
     }
 
@@ -78,6 +115,7 @@ class Lead extends Model
         return $this->hasMany(LeadFollowUp::class)->orderBy('scheduled_for');
     }
 
+    /** @return HasMany<LeadAttachment, $this> */
     public function attachments(): HasMany
     {
         return $this->hasMany(LeadAttachment::class);
@@ -86,6 +124,12 @@ class Lead extends Model
     public function letters(): HasMany
     {
         return $this->hasMany(Letter::class);
+    }
+
+    /** @return HasOne<Handoff, $this> */
+    public function handoff(): HasOne
+    {
+        return $this->hasOne(Handoff::class);
     }
 
     /** Full display name, e.g. "PT Sinar Rejeki". */
@@ -128,6 +172,63 @@ class Lead extends Model
     public function isClosed(): bool
     {
         return $this->status === self::CLOSED;
+    }
+
+    /** Signed and still on: the client Project Management should be holding. */
+    public function isSigned(): bool
+    {
+        return ! $this->isClosed() && in_array($this->stage, self::SIGNED, true);
+    }
+
+    /**
+     * The contract term, or null for a client engaged on the spot.
+     *
+     * @return array{months: int, start: string, end: string, daysLeft: int}|null
+     */
+    public function contract(): ?array
+    {
+        if ($this->contract_ends_at === null) {
+            return null;
+        }
+
+        return [
+            'months' => $this->contract_months,
+            'start' => $this->contract_start->toDateString(),
+            'end' => $this->contract_ends_at->toDateString(),
+            // Negative once the term has run out.
+            'daysLeft' => (int) Carbon::today()->diffInDays($this->contract_ends_at, false),
+        ];
+    }
+
+    /**
+     * Why this lead may not be deleted, or null when it may.
+     *
+     * A numbered letter is on the register for good, and deleting the lead
+     * would take the letter with it. A client Project Management is holding
+     * would be left there with nobody on this side to call it off. Reads the
+     * `letters_numbered_exists` and `handoff` the caller loaded.
+     */
+    public function deletionBlocker(): ?string
+    {
+        if ($this->letters_numbered_exists) {
+            return 'Punya surat bernomor, yang harus tetap tercatat.';
+        }
+
+        $handoff = $this->handoff;
+
+        if ($handoff !== null && $handoff->status !== Handoff::WITHDRAWN && $handoff->sent_at !== null) {
+            return 'Sudah diserahkan ke Project Management.';
+        }
+
+        return null;
+    }
+
+    /** @param  Builder<Lead>  $query */
+    public function scopeWithDeletionFacts(Builder $query): Builder
+    {
+        return $query
+            ->with('handoff')
+            ->withExists(['letters as letters_numbered_exists' => fn (Builder $letters) => $letters->whereNotNull('number')]);
     }
 
     /** Only a lead someone is still meant to be working can be stalled. */
@@ -198,6 +299,6 @@ class Lead extends Model
     /** Dates the pipeline keeps in step by itself; nobody typed these. */
     public function activityIgnores(): array
     {
-        return ['stage_changed_at', 'stalled_at'];
+        return ['stage_changed_at', 'stalled_at', 'contract_ends_at'];
     }
 }
