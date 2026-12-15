@@ -12,6 +12,8 @@ use League\Flysystem\UnableToCreateDirectory;
 use League\Flysystem\UnableToWriteFile;
 
 beforeEach(function () {
+    // The Leads page opens on this month, even on its first three days.
+    $this->travelTo(Carbon::parse('2026-08-20 10:00'));
     $this->actingAs(User::factory()->create(['name' => 'Admin']));
     Storage::fake('local');
 });
@@ -49,6 +51,24 @@ it('lists leads with stage counts and totals', function () {
             ->where('stages.0.key', 'lead')
             ->where('stages.0.count', 1)
         );
+});
+
+it('shows the team owner separately from the client contact and lead source', function () {
+    lead(['owner' => 'Rani Wijaya', 'pic' => 'Dewi', 'source' => 'Panduan SPT']);
+    lead(['company' => 'Belum Dibagi', 'owner' => null]);
+
+    $this->get(route('leads', ['q' => 'Rani']))->assertInertia(fn ($page) => $page
+        ->has('rows.data', 1)
+        ->where('rows.data.0.owner', 'Rani Wijaya')
+        ->where('rows.data.0.pic', 'Dewi')
+        ->where('rows.data.0.channel', 'instagram')
+        ->where('rows.data.0.source', 'Panduan SPT'));
+
+    $this->get(route('leads', ['q' => 'Belum Dibagi']))->assertInertia(fn ($page) => $page
+        ->where('rows.data.0.owner', null));
+
+    $this->get(route('leads', ['q' => 'Rani', 'view' => 'papan']))->assertInertia(fn ($page) => $page
+        ->where('columns.0.rows.0.owner', 'Rani Wijaya'));
 });
 
 it('leaves running clients to the Clients page', function () {
@@ -106,11 +126,89 @@ it('filters by stage, channel, search and entry date', function () {
     $this->get(route('leads', ['channel' => 'tiktok']))
         ->assertInertia(fn ($page) => $page->has('rows.data', 1));
 
-    $this->get(route('leads', ['q' => 'nusa']))
+    $this->get(route('leads', ['q' => 'nusa', 'periode' => 'semua']))
         ->assertInertia(fn ($page) => $page->where('rows.data.0.company', 'PT Nusa Jaya'));
 
     $this->get(route('leads', ['dari' => Carbon::today()->subDays(7)->toDateString()]))
         ->assertInertia(fn ($page) => $page->has('rows.data', 2));
+});
+
+it('summarises leads by entry date, excluding missing estimates and inactive deals', function () {
+    lead(['entered_at' => '2026-07-31', 'value' => 80_000_000]);
+    lead(['entered_at' => '2026-08-01', 'value' => 40_000_000]);
+    lead(['entered_at' => '2026-08-16', 'value' => 0]);
+    lead(['entered_at' => '2026-08-17', 'value' => 10_000_000, 'stage' => 'deal']);
+    lead(['entered_at' => '2026-08-20', 'stage' => 'deal', 'status' => Lead::CLOSED]);
+    lead(['entered_at' => '2026-08-20', 'stage' => 'client']);
+
+    $this->get(route('leads'))->assertInertia(fn ($page) => $page
+        ->where('period.key', 'bulan-ini')
+        ->where('period.from', '2026-08-01')
+        ->where('period.to', '2026-08-31')
+        ->where('totals.count', 3)
+        ->where('totals.value', 50_000_000)
+        ->where('totals.highest', 40_000_000)
+        ->where('totals.estimated', 2)
+        ->where('totals.average', 25_000_000)
+        ->where('totals.deals', 1)
+        ->where('totals.dealValue', 10_000_000)
+        ->where('closedCount', 1)
+        ->where('rows.total', 3)
+    );
+
+    $this->get(route('leads', ['periode' => 'minggu-ini', 'view' => 'papan']))
+        ->assertInertia(fn ($page) => $page
+            ->where('period.from', '2026-08-17')
+            ->where('period.to', '2026-08-23')
+            ->where('totals.count', 1)
+            ->where('totals.average', 10_000_000)
+            ->where('totals.deals', 1)
+            ->where('columns.4.count', 1)
+            ->where('columns.0.count', 0)
+        );
+
+    $this->get(route('leads', ['periode' => 'minggu-lalu']))
+        ->assertInertia(fn ($page) => $page
+            ->where('totals.count', 1)
+            ->where('totals.average', null)
+            ->where('totals.estimated', 0)
+        );
+
+    $this->get(route('leads', ['tampil' => 'tutup']))
+        ->assertInertia(fn ($page) => $page
+            ->where('totals.count', 1)
+            ->where('totals.stalled', 0)
+            ->where('totals.deals', 0)
+            ->where('totals.dealValue', 0)
+        );
+});
+
+it('applies custom and legacy dates inclusively and keeps totals independent of pagination', function () {
+    foreach (range(1, 16) as $day) {
+        lead(['entered_at' => sprintf('2026-07-%02d', $day), 'value' => $day * 1_000_000]);
+    }
+    lead(['entered_at' => '2026-07-16', 'stage' => 'deal']);
+    lead(['entered_at' => '2026-07-16', 'channel' => 'tiktok']);
+    lead(['entered_at' => '2026-07-17']);
+
+    $dates = ['dari' => '2026-07-01', 'sampai' => '2026-07-16'];
+    $this->get(route('leads', $dates + ['periode' => 'khusus', 'tahap' => 'lead', 'channel' => 'instagram', 'page' => 2]))
+        ->assertInertia(fn ($page) => $page
+            ->where('period.key', 'khusus')
+            ->has('rows.data', 1)
+            ->where('totals.count', 16)
+            ->where('totals.value', 136_000_000)
+            ->where('totals.average', 8_500_000)
+            ->where('totals.deals', 0)
+            ->where('stages.4.count', 1)
+        );
+
+    $this->get(route('leads', $dates))->assertInertia(fn ($page) => $page
+        ->where('period.key', 'khusus')->where('totals.count', 18));
+    $this->get(route('leads', ['periode' => 'bulan-lalu']))->assertInertia(fn ($page) => $page
+        ->where('totals.count', 19)->where('totals.deals', 1));
+    $this->get(route('leads'))->assertInertia(fn ($page) => $page
+        ->where('totals.count', 0)->where('totals.average', null)->where('totals.value', 0));
 });
 
 it('serves the board as columns with database totals', function () {
@@ -266,6 +364,51 @@ it('takes a note as text, as files, or both — but not empty', function () {
 
     expect($lead->notes()->count())->toBe(1)
         ->and($lead->attachments()->count())->toBe(1);
+});
+
+it('previews files from a lead note without exposing a public storage path', function () {
+    $lead = lead();
+    $this->post(route('leads.notes.store', $lead), [
+        'files' => [
+            UploadedFile::fake()->create('proposal.pdf', 120, 'application/pdf'),
+            UploadedFile::fake()->image('bukti.png'),
+        ],
+    ])->assertSessionHasNoErrors();
+
+    [$pdf, $image] = $lead->attachments()->orderBy('id')->get();
+    $this->get(route('leads.show', $lead))->assertInertia(fn ($page) => $page
+        ->has('notes.0.files', 2)
+        ->where('notes.0.files.0.url', $pdf->url())
+        ->where('notes.0.files.0.mime', 'application/pdf')
+        ->where('notes.0.files.0.available', true)
+        ->where('notes.0.files.1.mime', 'image/png')
+        ->missing('notes.0.files.0.path'));
+    $this->get($pdf->url())->assertOk()
+        ->assertHeader('Content-Type', 'application/pdf')
+        ->assertHeader('Content-Disposition', 'inline; filename=proposal.pdf')
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+    $this->get($image->url())->assertOk()->assertHeader('Content-Type', 'image/png');
+    $this->get(route('leads.attachments.show', [lead(), $pdf]))->assertNotFound();
+
+    Storage::disk('local')->delete($pdf->path);
+    $this->get(route('leads.show', $lead))->assertInertia(fn ($page) => $page
+        ->where('notes.0.files.0.available', false)
+        ->where('notes.0.files.1.available', true));
+    $this->get($pdf->url())->assertNotFound();
+    auth()->logout();
+    $this->get($image->url())->assertRedirect(route('login'));
+});
+
+it('rejects unsupported, oversized and excess note files', function () {
+    $lead = lead();
+    $route = route('leads.notes.store', $lead);
+    $this->post($route, ['files' => [UploadedFile::fake()->create('site.html', 1, 'text/html')]])
+        ->assertSessionHasErrors('files.0');
+    $this->post($route, ['files' => [UploadedFile::fake()->create('proposal.pdf', 10241, 'application/pdf')]])
+        ->assertSessionHasErrors('files.0');
+    $this->post($route, ['files' => array_fill(0, 11, UploadedFile::fake()->image('bukti.png'))])
+        ->assertSessionHasErrors('files');
+    expect($lead->notes()->count())->toBe(0);
 });
 
 it('schedules a follow-up and records the contact when it is done', function () {

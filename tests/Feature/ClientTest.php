@@ -10,6 +10,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
+    // A bulk deletion also removes the matching private attachment directories.
+    Storage::fake('local');
     // Mid-month, so "this month" and "last month" fall where the test expects.
     Carbon::setTestNow(Carbon::parse('2026-08-20'));
     $this->actingAs(User::factory()->create(['name' => 'Admin']));
@@ -194,8 +196,6 @@ it('saves a contract term from the lead form, and drops it for an on-spot client
 });
 
 it('deletes the picked clients with their files, and nothing else', function () {
-    Storage::fake('local');
-
     $one = client();
     $two = client(['company' => 'Mekar Raya']);
     $kept = client(['company' => 'Tidak Dipilih']);

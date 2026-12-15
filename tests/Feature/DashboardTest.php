@@ -17,14 +17,6 @@ test('authenticated users can visit the dashboard', function () {
     $response->assertOk();
 });
 
-/*
- | Every row of "Konten minggu ini" is a link to the piece it names, and the
- | dashboard builds that link from the id alone. Two things have to hold for
- | the row to land anywhere useful, and neither is visible from the component:
- | the queue has to carry the id, and the id's own URL has to open the piece's
- | month rather than today's. A piece owed since July is exactly the case that
- | breaks if either half slips, so that is the one under test.
- */
 it('gives every queued piece an id that opens its own month with the panel out', function () {
     Carbon::setTestNow(Carbon::parse('2026-09-08'));
     $this->actingAs(User::factory()->create());
@@ -43,14 +35,16 @@ it('gives every queued piece an id that opens its own month with the panel out',
         'status_changed_at' => '2026-06-28',
     ]);
 
-    $this->get(route('dashboard'))
+    $this->get(route('dashboard', ['agenda' => 'late']))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->where('queue.items.0.id', $overdue->id)
-            ->where('queue.items.0.title', 'Denda telat lapor SPT')
-            // Breached work sorts first, which is why row zero is this one.
-            ->where('queue.items.0.rank', 0)
-            ->where('queue.items.0.late', true)
+            ->where('agenda.items.0.id', $overdue->id)
+            ->where('agenda.items.0.title', 'Denda telat lapor SPT')
+            ->where('agenda.items.0.kind', 'content')
+            ->where('agenda.items.0.detail', 'Review')
+            ->where('agenda.items.0.due', '2026-07-02')
+            ->where('agenda.counts.content.today', 0)
+            ->where('agenda.counts.content.late', 1)
         );
 
     $this->get(route('content.show', $overdue))

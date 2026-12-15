@@ -7,6 +7,7 @@ use App\Models\LeadAttachment;
 use App\Models\LeadFollowUp;
 use App\Models\LeadNote;
 use App\Models\LeadStageEvent;
+use App\Support\Attachments;
 use App\Support\Pipeline;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -425,7 +426,7 @@ class LeadSeeder extends Seeder
         ];
     }
 
-    /** Writes a real file so the attachment chips lead somewhere. */
+    /** Use the same private disk as uploads so demo attachments can be previewed. */
     private function attach(Lead $lead, LeadNote $note, string $name, Carbon $at): void
     {
         $extension = pathinfo($name, PATHINFO_EXTENSION);
@@ -436,7 +437,7 @@ class LeadSeeder extends Seeder
 
         $path = 'leads/'.$lead->id.'/'.uniqid().'.'.($extension === 'pdf' ? 'pdf' : 'png');
 
-        Storage::disk('public')->put($path, $body);
+        Storage::disk(Attachments::DISK)->put($path, $body);
 
         LeadAttachment::create([
             'lead_id' => $lead->id,

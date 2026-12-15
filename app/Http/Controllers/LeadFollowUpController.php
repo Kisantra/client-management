@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Lead;
 use App\Models\LeadFollowUp;
+use App\Support\DayAgenda;
 use App\Support\Pipeline;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -56,8 +57,9 @@ class LeadFollowUpController extends Controller
         $followUp->update(['done' => $done]);
 
         // A follow-up carried out is the freshest contact this lead has had.
-        if ($done && $followUp->scheduled_for->lte(Carbon::today())) {
-            $lead->update(['last_contact_at' => Carbon::today()]);
+        $today = DayAgenda::today();
+        if ($done && $followUp->scheduled_for->lte($today)) {
+            $lead->update(['last_contact_at' => $today]);
         }
 
         $this->toast($done ? 'Follow-up ditandai selesai' : 'Follow-up dibuka lagi');

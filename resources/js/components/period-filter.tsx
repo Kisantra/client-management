@@ -34,8 +34,10 @@ export const PERIOD_LABELS: Record<string, string> = {
     'bulan-depan': 'Bulan depan',
     kuartal: 'Kuartal ini',
     tahun: 'Tahun ini',
+    '7hari': '7 hari terakhir',
     '30hari': '30 hari terakhir',
     '90hari': '90 hari terakhir',
+    '365hari': '1 tahun terakhir',
     '6bulan': '6 bulan terakhir',
     semua: 'Semua waktu',
 };
@@ -70,6 +72,7 @@ export function PeriodFilter({
     onChange,
     heading,
     months = false,
+    latestDate,
     className,
 }: {
     period: Period;
@@ -84,6 +87,7 @@ export function PeriodFilter({
     heading?: string;
     /** Offers a whole month by name, besides the free range. */
     months?: boolean;
+    latestDate?: Date;
     className?: string;
 }) {
     const [open, setOpen] = useState(false);
@@ -113,7 +117,7 @@ export function PeriodFilter({
                       : 'range',
             );
             setRange(
-                period.from && period.to
+                period.key === 'khusus' && period.from && period.to
                     ? { from: asDate(period.from), to: asDate(period.to) }
                     : undefined,
             );
@@ -182,24 +186,34 @@ export function PeriodFilter({
                 </button>
             </PopoverTrigger>
 
-            <PopoverContent align="end" className="w-auto p-0">
+            <PopoverContent
+                align="end"
+                collisionPadding={10}
+                className="max-h-(--radix-popover-content-available-height) w-auto max-w-[calc(100vw-1.25rem)] overflow-y-auto p-0"
+            >
                 {view === 'range' ? (
-                    <div className="p-3">
+                    <div className="w-[18.5rem] max-w-full p-3">
                         <p className="px-1 pb-2 text-[0.6875rem] font-bold tracking-[0.08em] text-muted-foreground uppercase">
                             Rentang khusus
                         </p>
 
                         <Calendar
                             mode="range"
+                            className="mx-auto"
+                            weekStartsOn={1}
                             selected={range}
                             onSelect={setRange}
+                            disabled={
+                                latestDate ? { after: latestDate } : undefined
+                            }
+                            endMonth={latestDate}
                             numberOfMonths={1}
                             defaultMonth={range?.from}
                             autoFocus
                         />
 
-                        <div className="mt-2 flex items-center gap-2 border-t border-border pt-3">
-                            <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                        <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
+                            <p className="w-full text-xs text-muted-foreground">
                                 {range?.from
                                     ? range.to
                                         ? `${dayLabel(range.from)} – ${dayLabel(range.to)}`
@@ -253,8 +267,12 @@ export function PeriodFilter({
                             <button
                                 type="button"
                                 onClick={() => setYear(year + 1)}
+                                disabled={
+                                    latestDate &&
+                                    year >= latestDate.getFullYear()
+                                }
                                 aria-label="Tahun berikutnya"
-                                className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-neutral-soft hover:text-foreground"
+                                className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-neutral-soft hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
                             >
                                 <ChevronRight
                                     className="size-4"
@@ -275,9 +293,14 @@ export function PeriodFilter({
                                         type="button"
                                         onClick={() => chooseMonth(month)}
                                         aria-pressed={chosen}
+                                        disabled={
+                                            latestDate &&
+                                            new Date(year, month, 1) >
+                                                latestDate
+                                        }
                                         aria-label={`${FULL_MONTH_NAMES[month]} ${year}`}
                                         className={cn(
-                                            'h-9 rounded-md text-[0.8438rem] font-semibold transition-colors',
+                                            'h-9 rounded-md text-[0.8438rem] font-semibold transition-colors disabled:pointer-events-none disabled:opacity-40',
                                             chosen
                                                 ? 'bg-primary text-primary-foreground'
                                                 : key === thisMonth
@@ -356,6 +379,7 @@ function MenuRow({
         <button
             type="button"
             onClick={onClick}
+            aria-pressed={active}
             className={cn(
                 'flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[0.8438rem] font-semibold transition-colors hover:bg-neutral-soft',
                 active ? 'text-primary-deep' : 'text-secondary-foreground',

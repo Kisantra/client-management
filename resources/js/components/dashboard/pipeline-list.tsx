@@ -57,7 +57,12 @@ export function PipelineList({
                     return (
                         <li key={stage.key}>
                             <Link
-                                href={leads({ query: { tahap: stage.key } })}
+                                href={leads({
+                                    query: {
+                                        tahap: stage.key,
+                                        periode: 'semua',
+                                    },
+                                })}
                                 prefetch
                                 className="group/stage -mx-2 flex items-center gap-2.5 rounded-md px-2 py-1 text-[0.8438rem] transition-colors hover:bg-neutral-soft sm:gap-3"
                             >
@@ -140,7 +145,9 @@ export function PipelineList({
                 ) : (
                     <>
                         <Link
-                            href={leads({ query: { tampil: 'tutup' } })}
+                            href={leads({
+                                query: { tampil: 'tutup', periode: 'semua' },
+                            })}
                             prefetch
                             className="font-bold text-foreground underline decoration-transparent underline-offset-4 transition-colors hover:text-primary-deep hover:decoration-current"
                         >

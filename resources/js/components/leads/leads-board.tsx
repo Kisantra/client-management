@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ChannelIcon } from '@/components/leads/channel-icon';
+import { LeadOwner } from '@/components/leads/lead-owner';
 import { STAGE_DOT } from '@/components/leads/stage-mark';
 import { StageMoveDialog } from '@/components/leads/stage-move-dialog';
 import {
@@ -587,6 +588,9 @@ function CardBody({
 
             <p className="mt-1 truncate text-xs text-muted-foreground">
                 {lead.source}
+            </p>
+            <p className="mt-2">
+                <LeadOwner owner={lead.owner} labelled />
             </p>
 
             <p className="mt-3 flex items-center gap-2 text-xs">

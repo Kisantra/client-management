@@ -1,37 +1,37 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Columns3, Plus, Rows3, Search, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { CalendarSearch, Columns3, Plus, Rows3, Search, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { CountChip } from '@/components/count-chip';
 import { FilterSelect } from '@/components/filter-select';
-import { DateRangeFilter } from '@/components/leads/date-range-filter';
-import type { EntryRange } from '@/components/leads/date-range-filter';
+import { LeadSummary } from '@/components/leads/lead-summary';
+import type { LeadTotals } from '@/components/leads/lead-summary';
 import { LeadsBoard } from '@/components/leads/leads-board';
 import type { BoardColumn } from '@/components/leads/leads-board';
 import { LeadsTable } from '@/components/leads/leads-table';
 import type { LeadSort } from '@/components/leads/leads-table';
 import { ListPager } from '@/components/list-pager';
+import { PeriodFilter } from '@/components/period-filter';
+import type { Period } from '@/components/period-filter';
 import { Button } from '@/components/ui/button';
 import { CHANNEL_LABELS } from '@/data/dashboard';
-import { asDate, rupiah } from '@/data/leads';
+import { rupiah, TODAY } from '@/data/leads';
 import type { Lead } from '@/data/leads';
 import { cn } from '@/lib/utils';
 import { leads } from '@/routes';
 import { create as leadsCreate } from '@/routes/leads';
 
 const SORTS: { key: LeadSort; label: string }[] = [
-    { key: 'lama', label: 'Paling lama di tahap' },
+    { key: 'lama', label: 'Terlama di tahap' },
     { key: 'nilai', label: 'Estimasi terbesar' },
-    { key: 'kontak', label: 'Paling lama tak dihubungi' },
+    { key: 'kontak', label: 'Kontak terlama' },
     { key: 'nama', label: 'Nama A–Z' },
-    { key: 'masuk', label: 'Paling baru masuk' },
+    { key: 'masuk', label: 'Terbaru masuk' },
 ];
 
 type Filters = {
     tahap: string;
     status: string;
     channel: string;
-    dari: string | null;
-    sampai: string | null;
     q: string;
     urut: LeadSort;
     view: 'tabel' | 'papan';
@@ -46,7 +46,10 @@ type Props = {
     stages: { key: string; label: string; count: number }[];
     /** How many match the filters but have stopped, whatever is being shown. */
     closedCount: number;
-    totals: { count: number; value: number; stalled: number };
+    period: Period;
+    periodDates: string;
+    periodOptions: string[];
+    totals: LeadTotals;
     rows: {
         data: Lead[];
         from: number;
@@ -60,6 +63,7 @@ type Props = {
 
 /** Only the parameters that differ from the default ride in the URL. */
 const DEFAULTS: Record<string, string> = {
+    periode: 'bulan-ini',
     tahap: 'semua',
     status: 'semua',
     channel: 'semua',
@@ -70,6 +74,9 @@ const DEFAULTS: Record<string, string> = {
 
 export default function Leads({
     filters,
+    period,
+    periodDates,
+    periodOptions,
     stages,
     closedCount,
     totals,
@@ -80,15 +87,33 @@ export default function Leads({
     const [query, setQuery] = useState(filters.q);
     const typing = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+    const [loading, setLoading] = useState(false);
+    const [failed, setFailed] = useState(false);
+
+    useEffect(
+        () => () => {
+            if (typing.current) {
+                clearTimeout(typing.current);
+            }
+        },
+        [],
+    );
+
     const boardView = filters.view === 'papan';
 
     const go = (patch: Record<string, string | number | null>) => {
+        // A pending search must not restore an older period or page.
+        if (typing.current) {
+            clearTimeout(typing.current);
+        }
+
         const next: Record<string, string> = {
             tahap: filters.tahap,
             status: filters.status,
             channel: filters.channel,
-            dari: filters.dari ?? '',
-            sampai: filters.sampai ?? '',
+            periode: period.key,
+            dari: period.from ?? '',
+            sampai: period.to ?? '',
             q: query,
             urut: filters.urut,
             view: filters.view,
@@ -99,9 +124,10 @@ export default function Leads({
             next[key] = value === null ? '' : String(value);
         }
 
-        // A filter change restarts paging: page 4 of a 2-page result is a dead end.
-        if (!('page' in patch)) {
-            delete next.page;
+        // Named windows stay relative, even when a bookmarked URL is reopened.
+        if (next.periode !== 'khusus') {
+            delete next.dari;
+            delete next.sampai;
         }
 
         for (const key of Object.keys(next)) {
@@ -114,6 +140,16 @@ export default function Leads({
             preserveState: true,
             preserveScroll: true,
             replace: true,
+            onStart: () => {
+                setFailed(false);
+                setLoading(true);
+            },
+            onFinish: () => setLoading(false),
+            onNetworkError: () => {
+                setFailed(true);
+
+                return false;
+            },
         });
     };
 
@@ -127,30 +163,17 @@ export default function Leads({
         typing.current = setTimeout(() => go({ q: value }), 350);
     };
 
-    const entryRange: EntryRange = filters.dari
-        ? {
-              from: asDate(filters.dari),
-              to: filters.sampai ? asDate(filters.sampai) : undefined,
-          }
-        : undefined;
-
     const closedView = filters.tampil === 'tutup';
-
     const hasFilters =
         filters.tahap !== 'semua' ||
         filters.status === 'mandek' ||
         filters.channel !== 'semua' ||
-        Boolean(filters.dari) ||
         filters.q !== '' ||
-        closedView;
+        filters.tampil !== 'aktif';
 
     const reset = () => {
         setQuery('');
-        router.get(
-            leads.url(),
-            filters.view === 'papan' ? { view: 'papan' } : {},
-            { preserveScroll: true, replace: true },
-        );
+        go({ ...DEFAULTS, view: filters.view, q: '' });
     };
 
     const total = stages.reduce((sum, stage) => sum + stage.count, 0);
@@ -159,44 +182,41 @@ export default function Leads({
         <>
             <Head title="Leads" />
 
-            <div className="animate-settle flex flex-1 flex-col gap-6 p-4 sm:p-6">
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div>
-                        <h1 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-[1.5625rem]">
-                            Leads
-                        </h1>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
-                            <span>
-                                <span
-                                    className="font-bold text-foreground"
-                                    data-numeric
-                                >
-                                    {totals.count}
-                                </span>{' '}
-                                lead{' '}
-                                {closedView
-                                    ? 'tidak lanjut'
-                                    : hasFilters
-                                      ? 'cocok'
-                                      : 'di papan'}
-                            </span>
-                            {totals.stalled > 0 ? (
-                                <span className="font-semibold text-destructive">
-                                    · <span data-numeric>{totals.stalled}</span>{' '}
-                                    mandek
-                                </span>
-                            ) : null}
+            <div className="animate-settle @container flex min-w-0 flex-1 flex-col gap-4 p-4 sm:gap-5 sm:p-6">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 @min-[47rem]:flex">
+                    <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                            <h1 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-[1.5625rem]">
+                                Leads
+                            </h1>
                             <span
                                 className="rounded-full bg-neutral-soft px-2 py-0.5 text-[0.6875rem] font-bold tracking-[0.06em] text-secondary-foreground uppercase"
-                                title="Isi awalnya data contoh hasil seeding. Tambah, ubah, dan hapus sudah tersimpan sungguhan."
+                                title="Data awal berasal dari contoh. Perubahan dan lead baru tetap tersimpan."
                             >
                                 Data contoh
                             </span>
+                        </div>
+                        <p
+                            className="mt-0.5 text-xs text-muted-foreground sm:text-[0.8438rem]"
+                            data-numeric
+                        >
+                            {period.key === 'semua'
+                                ? 'Semua tanggal masuk'
+                                : `Masuk ${periodDates}`}
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5">
-                        <div className="flex rounded-md border border-border bg-card p-1 shadow-lift">
+                    <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-3">
+                        <PeriodFilter
+                            period={period}
+                            options={periodOptions}
+                            heading="Tanggal masuk lead"
+                            months
+                            latestDate={TODAY}
+                            className="min-w-0 flex-1 justify-between @min-[47rem]:max-w-64 @min-[47rem]:flex-none"
+                            onChange={(next) => go(next)}
+                        />
+                        <div className="flex shrink-0 rounded-md border border-border bg-card p-1 shadow-lift">
                             <ViewButton
                                 active={!boardView}
                                 onClick={() => go({ view: 'tabel' })}
@@ -214,23 +234,40 @@ export default function Leads({
                                 <Columns3 className="size-4" strokeWidth={2} />
                             </ViewButton>
                         </div>
-                        <Button size="lg" className="shadow-teal" asChild>
-                            <Link href={leadsCreate()}>
-                                <Plus strokeWidth={2} aria-hidden />
-                                Tambah Lead
-                            </Link>
-                        </Button>
                     </div>
+                    <Button
+                        size="lg"
+                        className="col-start-2 row-start-1 justify-self-end shadow-teal"
+                        asChild
+                    >
+                        <Link href={leadsCreate()}>
+                            <Plus strokeWidth={2} aria-hidden />
+                            Tambah Lead
+                        </Link>
+                    </Button>
                 </div>
+
+                <LeadSummary
+                    totals={totals}
+                    closed={closedView}
+                    loading={loading}
+                />
+
+                {failed && (
+                    <p role="alert" className="text-sm text-destructive">
+                        Koneksi terputus. Data sebelumnya masih ditampilkan.
+                        Coba pilih filter lagi.
+                    </p>
+                )}
 
                 {/* Stage filter doubles as the pipeline read: counts stay visible. */}
                 <div
                     className={cn(
-                        '-mx-1 overflow-x-auto px-1 pb-1',
+                        '-mx-1 -mb-2 overflow-x-auto px-1 pb-1',
                         boardView && 'hidden',
                     )}
                 >
-                    <div className="flex min-w-max gap-2.5">
+                    <div className="flex min-w-max gap-2">
                         <CountChip
                             label="Semua"
                             count={total}
@@ -264,19 +301,19 @@ export default function Leads({
                                 go(
                                     closedView
                                         ? { tampil: 'aktif' }
-                                        : { tampil: 'tutup', view: 'tabel' },
+                                        : {
+                                              tampil: 'tutup',
+                                              view: 'tabel',
+                                              status: 'semua',
+                                          },
                                 )
                             }
                         />
                     </div>
                 </div>
 
-                {/* Container-less: every control carries its own edge, so the
-                    row needs no panel to hold it together. On a phone the
-                    search takes the whole first row and the rest pair up
-                    beneath it, so no control is squeezed into a sliver. */}
-                <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
-                    <label className="col-span-2 flex min-w-0 items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2.5 text-muted-foreground shadow-lift transition-[box-shadow,border-color] focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-ring/40 sm:col-span-1 sm:max-w-xs sm:flex-1">
+                <div className="grid grid-cols-2 gap-2.5 @min-[39rem]:grid-cols-4 @min-[50rem]:flex @min-[50rem]:items-center">
+                    <label className="col-span-2 flex min-w-0 items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2.5 text-muted-foreground shadow-lift transition-[box-shadow,border-color] focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-ring/40 @min-[39rem]:col-span-4 @min-[50rem]:flex-1">
                         <Search
                             className="size-4 shrink-0"
                             strokeWidth={1.75}
@@ -287,12 +324,13 @@ export default function Leads({
                             type="search"
                             value={query}
                             onChange={(event) => search(event.target.value)}
-                            placeholder="Cari nama, PIC, layanan…"
+                            placeholder="Cari nama, PJ, PIC, layanan…"
                             className="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-[0.8438rem]"
                         />
                     </label>
 
                     <FilterSelect
+                        className="min-w-0 gap-1 px-2 text-xs sm:w-full @min-[20rem]:px-3 @min-[20rem]:text-[0.8438rem] @min-[50rem]:w-auto"
                         label="Channel"
                         value={filters.channel}
                         onChange={(value) => go({ channel: value })}
@@ -304,18 +342,8 @@ export default function Leads({
                         ]}
                     />
 
-                    <DateRangeFilter
-                        className="w-full sm:w-auto"
-                        value={entryRange}
-                        onChange={(range) =>
-                            go({
-                                dari: range?.from ? toIso(range.from) : null,
-                                sampai: range?.to ? toIso(range.to) : null,
-                            })
-                        }
-                    />
-
                     <FilterSelect
+                        className="min-w-0 gap-1 px-2 text-xs sm:w-full @min-[20rem]:px-3 @min-[20rem]:text-[0.8438rem] @min-[50rem]:w-auto"
                         label="Urutkan"
                         value={filters.urut}
                         onChange={(value) => go({ urut: value })}
@@ -325,8 +353,6 @@ export default function Leads({
                         }))}
                     />
 
-                    {/* Nothing that has stopped can be late, so the filter
-                        and its legend only belong to the live pipeline. */}
                     {closedView ? null : (
                         <button
                             type="button"
@@ -338,57 +364,54 @@ export default function Leads({
                                             : 'mandek',
                                 })
                             }
+                            title="Lead yang sudah melewati batas waktu di tahapnya"
                             aria-pressed={filters.status === 'mandek'}
                             className={cn(
-                                'w-full rounded-md border px-3 py-2.5 text-[0.8438rem] font-bold shadow-lift transition-colors sm:w-auto',
+                                'inline-flex shrink-0 items-center justify-center gap-2 rounded-md border px-3 py-2.5 text-[0.8438rem] font-bold shadow-lift transition-colors',
                                 filters.status === 'mandek'
                                     ? 'border-destructive bg-destructive text-destructive-foreground'
                                     : 'border-border bg-card text-secondary-foreground hover:border-destructive/40 hover:text-destructive',
                             )}
                         >
+                            <span
+                                aria-hidden
+                                className={cn(
+                                    'size-1.5 rounded-full',
+                                    filters.status === 'mandek'
+                                        ? 'bg-current'
+                                        : 'bg-destructive',
+                                )}
+                            />
                             Hanya mandek
                         </button>
                     )}
 
-                    {hasFilters ? (
+                    {hasFilters || period.key !== DEFAULTS.periode ? (
                         <button
                             type="button"
                             onClick={reset}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-2.5 text-[0.8438rem] font-bold text-muted-foreground underline decoration-transparent underline-offset-4 transition-colors hover:text-destructive hover:decoration-current sm:justify-start"
+                            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md px-2 py-2.5 text-[0.8438rem] font-bold text-muted-foreground underline decoration-transparent underline-offset-4 transition-colors hover:text-destructive hover:decoration-current sm:justify-start"
                         >
                             <X
                                 className="size-3.5"
                                 strokeWidth={2.5}
                                 aria-hidden
                             />
-                            Bersihkan
+                            Atur ulang
                         </button>
                     ) : null}
                 </div>
 
-                <p className="-mt-1 text-xs text-muted-foreground">
-                    {closedView ? (
-                        <>
-                            Lead yang berhenti tetap tercatat di tahap
-                            terakhirnya, supaya terlihat di tahap mana lead
-                            biasanya gugur. Buka salah satunya untuk
-                            menjalankannya lagi.
-                        </>
-                    ) : (
-                        <>
-                            <span className="inline-flex items-center gap-1.5 font-semibold text-destructive">
-                                <span
-                                    className="size-1.5 rounded-full bg-destructive"
-                                    aria-hidden
-                                />
-                                Angka merah
-                            </span>{' '}
-                            = lead mandek, sudah melewati batas wajar tahapnya.
-                        </>
-                    )}
-                </p>
-
-                {boardView && columns ? (
+                {totals.count === 0 ? (
+                    <section className="min-w-0 rounded-xl border border-border bg-card shadow-lift">
+                        <EmptyResult
+                            filtered={hasFilters}
+                            bounded={period.key !== 'semua'}
+                            onReset={reset}
+                            onAllTime={() => go({ periode: 'semua' })}
+                        />
+                    </section>
+                ) : boardView && columns ? (
                     <>
                         <LeadsBoard
                             columns={columns}
@@ -412,10 +435,6 @@ export default function Leads({
                             </span>
                         </p>
                     </>
-                ) : totals.count === 0 ? (
-                    <section className="min-w-0 rounded-xl border border-border bg-card shadow-lift">
-                        <EmptyResult onReset={reset} />
-                    </section>
                 ) : rows ? (
                     <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-lift">
                         <div className="min-w-0 px-3.5 sm:px-4">
@@ -464,15 +483,6 @@ export default function Leads({
     );
 }
 
-/** Dates travel as plain calendar days; the server never sees a timezone. */
-function toIso(date: Date): string {
-    return [
-        date.getFullYear(),
-        String(date.getMonth() + 1).padStart(2, '0'),
-        String(date.getDate()).padStart(2, '0'),
-    ].join('-');
-}
-
 function ViewButton({
     children,
     active,
@@ -490,36 +500,64 @@ function ViewButton({
             onClick={onClick}
             aria-pressed={active}
             className={cn(
-                'flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-[0.8438rem] font-bold transition-colors',
+                'flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[0.8438rem] font-bold transition-colors @min-[24rem]:px-3',
                 active
                     ? 'bg-primary text-primary-foreground'
                     : 'text-secondary-foreground hover:text-primary-deep',
             )}
         >
             {children}
-            {label}
+            <span className="sr-only @min-[23rem]:not-sr-only">{label}</span>
         </button>
     );
 }
 
-function EmptyResult({ onReset }: { onReset: () => void }) {
+function EmptyResult({
+    filtered,
+    bounded,
+    onReset,
+    onAllTime,
+}: {
+    filtered: boolean;
+    bounded: boolean;
+    onReset: () => void;
+    onAllTime: () => void;
+}) {
     return (
-        <div className="flex flex-col items-center gap-3 py-14 text-center">
-            <span className="grid size-11 place-items-center rounded-lg bg-primary-soft text-primary-deep">
-                <Search className="size-5" strokeWidth={1.75} aria-hidden />
+        <div className="flex flex-col items-center gap-2 px-4 py-9 text-center sm:py-12">
+            <span className="mb-1 grid size-11 place-items-center rounded-lg bg-primary-soft text-primary-deep">
+                <CalendarSearch
+                    className="size-5"
+                    strokeWidth={1.75}
+                    aria-hidden
+                />
             </span>
-            <p className="text-sm font-bold">Tidak ada lead yang cocok</p>
-            <p className="max-w-[38ch] text-xs leading-relaxed text-muted-foreground">
-                Coba longgarkan salah satu filter, atau bersihkan semuanya untuk
-                melihat seluruh lead.
+            <p className="text-sm font-bold">
+                {filtered
+                    ? 'Tidak ada lead yang cocok'
+                    : bounded
+                      ? 'Belum ada lead masuk pada periode ini'
+                      : 'Belum ada lead di pipeline'}
             </p>
-            <button
-                type="button"
-                onClick={onReset}
-                className="mt-1 rounded-md bg-primary-soft px-3 py-2 text-[0.8438rem] font-bold text-primary-deep transition-colors hover:bg-accent"
-            >
-                Bersihkan filter
-            </button>
+            <p className="max-w-[44ch] text-[0.8438rem] text-muted-foreground">
+                {filtered
+                    ? 'Coba ubah kata kunci atau filter yang dipilih.'
+                    : bounded
+                      ? 'Pilih periode lain atau lihat lead dari semua waktu.'
+                      : 'Tambahkan lead pertama untuk mulai memantau pipeline.'}
+            </p>
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+                {bounded && (
+                    <Button type="button" variant="outline" onClick={onAllTime}>
+                        Lihat semua waktu
+                    </Button>
+                )}
+                {filtered && (
+                    <Button type="button" variant="ghost" onClick={onReset}>
+                        Atur ulang filter
+                    </Button>
+                )}
+            </div>
         </div>
     );
 }

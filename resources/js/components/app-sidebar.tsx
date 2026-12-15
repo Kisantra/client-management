@@ -7,6 +7,7 @@ import {
     History,
     LayoutGrid,
     Lightbulb,
+    ListChecks,
     Mail,
     Newspaper,
     ScrollText,
@@ -32,6 +33,7 @@ import {
     letters,
     performance,
     report,
+    tasks,
     team,
 } from '@/routes';
 import {
@@ -139,6 +141,11 @@ function buildNav(counts: SharedProps['counts']): NavGroup[] {
         {
             label: 'Tim',
             items: [
+                {
+                    title: 'Tugas',
+                    href: tasks(),
+                    icon: ListChecks,
+                },
                 {
                     title: 'Laporan',
                     href: report(),

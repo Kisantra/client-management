@@ -9,7 +9,6 @@ import { rupiah, shortRupiah } from '@/data/leads';
  * only mean something once the money is committed.
  */
 export type Client = Lead & {
-    owner: string | null;
     city: string | null;
     /** Which of the two this is: 'deal' or 'client'. */
     stage: 'deal' | 'client';

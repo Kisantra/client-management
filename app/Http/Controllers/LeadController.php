@@ -10,9 +10,13 @@ use App\Models\Letter;
 use App\Models\LetterTemplate;
 use App\Support\Attachments;
 use App\Support\ContentPlan;
+use App\Support\Dates;
+use App\Support\Period;
 use App\Support\Pipeline;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -25,62 +29,57 @@ class LeadController extends Controller
     /** Cards loaded per board column before the column asks for more. */
     private const PER_COLUMN = 20;
 
+    private const PERIODS = [
+        'bulan-ini', 'minggu-ini', 'bulan-lalu', 'minggu-lalu', 'kuartal', 'tahun',
+        '7hari', '30hari', '90hari', '365hari', 'semua',
+    ];
+
     public function index(Request $request): Response
     {
+        $period = $this->entryPeriod($request);
         $filters = $this->filters($request);
 
-        // The board is for work in progress; what has stopped has none left.
+        // Stopped leads have no work left, so they only appear in the table.
         if ($filters['tampil'] === 'tutup') {
             $filters['view'] = 'tabel';
+            $filters['status'] = 'semua';
         }
 
         $board = $filters['view'] === 'papan';
+        if ($board) {
+            $filters['tampil'] = 'aktif';
+            $filters['tahap'] = 'semua';
+        }
 
-        /*
-         | Two scopes: everything the filters match, and then only the leads in
-         | the state being looked at. The closed count is read from the first,
-         | so the chip that reveals them can say how many there are.
-         */
-        $unscoped = $this->matching($filters);
-        $matching = $filters['tampil'] === 'semua'
-            ? (clone $unscoped)
-            : (clone $unscoped)->where(
-                'status',
-                $filters['tampil'] === 'tutup' ? Lead::CLOSED : Lead::ACTIVE,
-            );
+        $unscoped = $this->matching($filters, $period);
+        $matching = clone $unscoped;
+        if ($filters['status'] === 'mandek') {
+            $matching->stalled();
+        } elseif ($filters['tampil'] !== 'semua') {
+            $matching->where('status', $filters['tampil'] === 'tutup' ? Lead::CLOSED : Lead::ACTIVE);
+        }
 
-        /*
-         | Stage chips count under every filter except the stage itself, so
-         | switching stage never hides the size of the one you left.
-         */
-        $counts = (clone $matching)
-            ->selectRaw('stage, count(*) as total')
-            ->groupBy('stage')
-            ->pluck('total', 'stage');
-
+        // Stage chips retain the other stages' counts when one is selected.
+        $stats = $this->stageStats(clone $matching);
         $stages = collect($this->stages())
-            ->map(fn (array $stage) => [...$stage, 'count' => (int) ($counts[$stage['key']] ?? 0)])
+            ->map(fn (array $stage) => [...$stage, 'count' => (int) ($stats[$stage['key']]->total ?? 0)])
             ->all();
 
-        // The board shows every column at once, so its stage filter is moot.
-        $scoped = $board || $filters['tahap'] === 'semua'
-            ? clone $matching
-            : (clone $matching)->where('stage', $filters['tahap']);
+        if ($filters['tahap'] !== 'semua') {
+            $matching->where('stage', $filters['tahap']);
+            $stats = $stats->only($filters['tahap']);
+        }
 
         return Inertia::render('leads', [
             'filters' => $filters,
+            'period' => $period->toArray(),
+            'periodDates' => Dates::range($period->from, $period->to),
+            'periodOptions' => self::PERIODS,
             'stages' => $stages,
-            // Its own chip: what stopped is read beside the pipeline, not inside it.
-            'closedCount' => (clone $unscoped)->closed()->count(),
-            'totals' => [
-                'count' => (clone $scoped)->count(),
-                'value' => (int) (clone $scoped)->sum('value'),
-                'stalled' => (clone $scoped)->stalled()->count(),
-            ],
-            'rows' => $board ? null : $this->page($scoped, $filters),
-            'columns' => $board
-                ? $this->columns((clone $unscoped)->active(), $filters)
-                : null,
+            'closedCount' => $unscoped->closed()->count(),
+            'totals' => $this->totals($stats),
+            'rows' => $board ? null : $this->page($matching, $filters),
+            'columns' => $board ? $this->columns($matching, $filters, $stats) : null,
         ]);
     }
 
@@ -181,7 +180,6 @@ class LeadController extends Controller
                 'npwp' => $lead->npwp,
                 'address' => $lead->address,
                 'city' => $lead->city,
-                'owner' => $lead->owner,
                 'office' => $lead->office_lat === null || $lead->office_lng === null
                     ? null
                     : ['lat' => $lead->office_lat, 'lng' => $lead->office_lng],
@@ -323,20 +321,28 @@ class LeadController extends Controller
         ));
     }
 
-    /** The filters the list is read through, normalised and safe to trust. */
+    private function entryPeriod(Request $request): Period
+    {
+        $key = $request->query('periode');
+        $from = $request->query('dari');
+        $to = $request->query('sampai');
+
+        // Older links carried only calendar dates, sometimes just one bound.
+        if ($key === null && ($from || $to)) {
+            $key = 'khusus';
+            $from ??= min(Lead::min('entered_at') ?? $to, $to);
+            $to ??= Carbon::today()->toDateString();
+        }
+
+        return Period::from($key, $from, $to, [...self::PERIODS, 'khusus'], 'bulan-ini');
+    }
+
+    /** @return array<string, mixed> */
     private function filters(Request $request): array
     {
         $stages = array_column($this->stages(), 'key');
         $channels = array_keys(Pipeline::channels());
         $sorts = ['lama', 'nilai', 'kontak', 'nama', 'masuk'];
-
-        $date = function (?string $value): ?string {
-            try {
-                return $value ? Carbon::parse($value)->toDateString() : null;
-            } catch (\Throwable) {
-                return null;
-            }
-        };
 
         $tahap = (string) $request->query('tahap', 'semua');
         $channel = (string) $request->query('channel', 'semua');
@@ -349,8 +355,6 @@ class LeadController extends Controller
             'tahap' => in_array($tahap, $stages, true) ? $tahap : 'semua',
             'status' => $request->query('status') === 'mandek' ? 'mandek' : 'semua',
             'channel' => in_array($channel, $channels, true) ? $channel : 'semua',
-            'dari' => $date($request->query('dari')),
-            'sampai' => $date($request->query('sampai')),
             'q' => trim((string) $request->query('q', '')),
             'urut' => in_array($urut, $sorts, true) ? $urut : 'lama',
             'view' => $view === 'papan' ? 'papan' : 'tabel',
@@ -362,15 +366,18 @@ class LeadController extends Controller
         ];
     }
 
-    /** Every filter except the stage, which the chips and the board need open. */
-    private function matching(array $filters)
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<Lead>
+     */
+    private function matching(array $filters, Period $period): Builder
     {
         return Lead::query()
             ->where('stage', '!=', Lead::GRADUATED)
-            ->when($filters['status'] === 'mandek', fn ($query) => $query->stalled())
             ->when($filters['channel'] !== 'semua', fn ($query) => $query->where('channel', $filters['channel']))
-            ->when($filters['dari'], fn ($query, $from) => $query->whereDate('entered_at', '>=', $from))
-            ->when($filters['sampai'], fn ($query, $to) => $query->whereDate('entered_at', '<=', $to))
+            ->when(! $period->isOpen(), fn ($query) => $query->whereBetween('entered_at', [
+                $period->from->toDateString(), $period->to->toDateTimeString(),
+            ]))
             ->when($filters['q'], function ($query, $needle) {
                 $like = '%'.$needle.'%';
 
@@ -383,7 +390,11 @@ class LeadController extends Controller
             });
     }
 
-    private function sorted($query, string $sort)
+    /**
+     * @param  Builder<Lead>  $query
+     * @return Builder<Lead>
+     */
+    private function sorted(Builder $query, string $sort): Builder
     {
         return match ($sort) {
             'nilai' => $query->orderByDesc('value'),
@@ -397,7 +408,12 @@ class LeadController extends Controller
         };
     }
 
-    private function page($query, array $filters): array
+    /**
+     * @param  Builder<Lead>  $query
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    private function page(Builder $query, array $filters): array
     {
         $page = $this->sorted($query, $filters['urut'])
             ->paginate(self::PER_PAGE)
@@ -414,23 +430,56 @@ class LeadController extends Controller
     }
 
     /**
-     * One entry per stage, each holding the first cards and the true totals.
+     * One aggregate per stage feeds the chips, summary and board before pagination.
      *
-     * The totals are counted in the database rather than from the cards on
-     * screen, so a column's header stays honest however few of its leads have
-     * been loaded.
+     * @param  Builder<Lead>  $matching
+     * @return Collection<string, \stdClass>
      */
-    private function columns($matching, array $filters): array
+    private function stageStats(Builder $matching): Collection
     {
-        $today = Carbon::today()->toDateString();
-
-        $stats = (clone $matching)
-            ->selectRaw('stage, count(*) as total, coalesce(sum(value), 0) as value')
-            ->selectRaw('sum(case when stalled_at < ? then 1 else 0 end) as stalled', [$today])
+        return $matching->toBase()
+            ->selectRaw('stage, count(*) as total, sum(value) as value, max(value) as highest')
+            ->selectRaw('count(nullif(value, 0)) as estimated')
+            ->selectRaw('sum(case when status = ? and stalled_at < ? then 1 else 0 end) as stalled', [
+                Lead::ACTIVE, Carbon::today()->toDateString(),
+            ])
+            ->selectRaw('sum(case when status = ? then 1 else 0 end) as active_count', [Lead::ACTIVE])
+            ->selectRaw('sum(case when status = ? then value else 0 end) as active_value', [Lead::ACTIVE])
             ->groupBy('stage')
             ->get()
             ->keyBy('stage');
+    }
 
+    /**
+     * @param  Collection<string, \stdClass>  $stats
+     * @return array<string, int|null>
+     */
+    private function totals(Collection $stats): array
+    {
+        $value = $stats->sum(fn (\stdClass $stage) => (int) $stage->value);
+        // The form stores an omitted estimate as zero.
+        $estimated = (int) $stats->sum('estimated');
+
+        return [
+            'count' => (int) $stats->sum('total'),
+            'value' => $value,
+            'estimated' => $estimated,
+            'average' => $estimated ? (int) round($value / $estimated) : null,
+            'highest' => (int) $stats->max('highest'),
+            'stalled' => (int) $stats->sum('stalled'),
+            'deals' => (int) ($stats['deal']->active_count ?? 0),
+            'dealValue' => (int) ($stats['deal']->active_value ?? 0),
+        ];
+    }
+
+    /**
+     * @param  Builder<Lead>  $matching
+     * @param  array<string, mixed>  $filters
+     * @param  Collection<string, \stdClass>  $stats
+     * @return array<int, array<string, mixed>>
+     */
+    private function columns(Builder $matching, array $filters, Collection $stats): array
+    {
         return collect($this->stages())
             ->map(function (array $stage) use ($matching, $filters, $stats) {
                 $limit = $filters['kolom'] === $stage['key'] ? $filters['per'] : self::PER_COLUMN;
