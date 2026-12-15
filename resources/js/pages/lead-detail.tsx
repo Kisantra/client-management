@@ -4,8 +4,6 @@ import {
     CalendarClock,
     Check,
     CircleSlash,
-    FileText,
-    ImageIcon,
     Mail,
     MapPin,
     MessageCircle,
@@ -20,7 +18,7 @@ import { ChannelIcon } from '@/components/leads/channel-icon';
 import { CloseLeadDialog } from '@/components/leads/close-lead-dialog';
 import { FollowUpDialog } from '@/components/leads/followup-dialog';
 import { HandoffPanel } from '@/components/leads/handoff-panel';
-import { NoteComposer } from '@/components/leads/note-composer';
+import { LeadNotes } from '@/components/leads/lead-notes';
 import { OfficeMap } from '@/components/leads/office-map';
 import { STAGE_DOT } from '@/components/leads/stage-mark';
 import { StageMoveDialog } from '@/components/leads/stage-move-dialog';
@@ -48,7 +46,6 @@ import type {
     Handoff,
     LeadDetail,
     LeadNote,
-    NoteFile,
     StageStep,
 } from '@/data/leads';
 import type { LetterRow } from '@/data/letters';
@@ -257,51 +254,11 @@ export default function LeadDetailPage({
                             )}
                         </Panel>
 
-                        <Panel
-                            title="Catatan"
-                            description="Riwayat percakapan, berikut berkas yang menyertainya."
-                        >
-                            <NoteComposer leadId={lead.id} />
-
-                            {notes.length === 0 ? (
-                                <p className="rounded-lg border border-dashed border-border bg-neutral-soft/60 px-3 py-6 text-center text-xs text-muted-foreground">
-                                    Belum ada catatan untuk lead ini.
-                                </p>
-                            ) : (
-                                <ul className="flex flex-col gap-4">
-                                    {notes.map((note) => (
-                                        <li
-                                            key={note.id}
-                                            className="border-b border-border pb-4 last:border-b-0 last:pb-0"
-                                        >
-                                            <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                                                <span className="text-[0.8438rem] font-bold">
-                                                    {note.author}
-                                                </span>
-                                                <span className="text-xs text-muted-foreground">
-                                                    {longDate(note.at)}
-                                                </span>
-                                            </p>
-                                            {note.body ? (
-                                                <p className="mt-1.5 text-[0.8438rem] leading-relaxed text-secondary-foreground">
-                                                    {note.body}
-                                                </p>
-                                            ) : null}
-                                            {note.files.length > 0 ? (
-                                                <p className="mt-2 flex flex-wrap gap-1.5">
-                                                    {note.files.map((file) => (
-                                                        <FileChip
-                                                            key={file.id}
-                                                            file={file}
-                                                        />
-                                                    ))}
-                                                </p>
-                                            ) : null}
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </Panel>
+                        <LeadNotes
+                            key={lead.id}
+                            leadId={lead.id}
+                            notes={notes}
+                        />
 
                         <Panel
                             title="Client"
@@ -687,26 +644,6 @@ function handoverRows(lead: LeadDetail) {
             value: 'Semua lampiran lead ini, disalin tim pajak saat memproses',
         },
     ];
-}
-
-function FileChip({ file }: { file: NoteFile }) {
-    const image = /\.(png|jpe?g|webp)$/i.test(file.name);
-
-    return (
-        <a
-            href={file.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-neutral-soft py-1 pr-2.5 pl-2 text-[0.6875rem] font-bold text-secondary-foreground transition-colors hover:bg-accent hover:text-primary-deep"
-        >
-            {image ? (
-                <ImageIcon className="size-3" strokeWidth={2} aria-hidden />
-            ) : (
-                <FileText className="size-3" strokeWidth={2} aria-hidden />
-            )}
-            <span className="truncate">{file.name}</span>
-        </a>
-    );
 }
 
 function FollowUpList({

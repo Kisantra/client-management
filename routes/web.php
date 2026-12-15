@@ -34,6 +34,7 @@ use App\Http\Controllers\PerformanceReportController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\RequestedDocumentTypeController;
 use App\Http\Controllers\SocialVideoController;
+use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TeamController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -144,7 +145,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::post('performance/refresh', [PerformanceController::class, 'refresh'])
         ->name('performance.refresh');
-    Route::inertia('tasks', 'tasks')->name('tasks');
+    Route::get('tasks', [TaskController::class, 'index'])->name('tasks');
+    Route::post('tasks', [TaskController::class, 'store'])->name('tasks.store');
+    Route::patch('tasks/{task}', [TaskController::class, 'update'])->whereNumber('task')->name('tasks.update');
+    Route::delete('tasks/{task}', [TaskController::class, 'destroy'])->whereNumber('task')->name('tasks.destroy');
 
     /* The month and the week, counted rather than typed up by hand. The rows
        behind each table leave as CSV; the sheet itself prints. */

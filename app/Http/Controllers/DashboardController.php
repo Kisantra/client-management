@@ -6,24 +6,18 @@ use App\Models\Content;
 use App\Models\Lead;
 use App\Models\LeadFollowUp;
 use App\Models\LeadStageEvent;
+use App\Support\DayAgenda;
 use App\Support\Month;
 use App\Support\Pipeline;
 use App\Support\Team;
-use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/**
- * The dashboard's lead figures, read from the leads themselves.
- *
- * Everything on this screen that concerns a client comes from here. The content
- * and team panels are still sample data, and say so, because those modules do
- * not exist yet — but no number about a lead may disagree with the Leads page.
- */
 class DashboardController extends Controller
 {
-    /** Rows the queue shows before it points at the calendar for the rest. */
+    /** The compact follow-up panel links to the complete agenda. */
     private const QUEUE_SHOWN = 7;
 
     private const MONTHS = [
@@ -31,10 +25,27 @@ class DashboardController extends Controller
         'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
     ];
 
-    public function __invoke(): Response
+    public function __invoke(Request $request): Response
     {
-        $today = Carbon::today();
+        $today = DayAgenda::today();
         $thisMonth = $today->copy()->startOfMonth();
+
+        return Inertia::render('dashboard', [
+            'pipeline' => fn () => $this->pipeline(),
+
+            'summary' => fn () => $this->summary($thisMonth),
+            'monthlyLeads' => fn () => $this->monthlyLeads(),
+            'monthlyClients' => fn () => $this->monthlyClients(),
+            'closed' => fn () => $this->closed($thisMonth),
+            'agenda' => fn () => DayAgenda::forUser($request),
+            'load' => fn () => $this->load(),
+            'followUps' => fn () => $this->followUps(),
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function summary(Carbon $thisMonth): array
+    {
         $lastMonth = $thisMonth->copy()->subMonth();
 
         $leadsThisMonth = $this->enteredIn($thisMonth);
@@ -43,33 +54,22 @@ class DashboardController extends Controller
         $clients = Lead::active()->where('stage', 'client')->count();
         $clientsLastMonth = $this->clientsAtEndOf($lastMonth);
 
-        return Inertia::render('dashboard', [
-            'pipeline' => $this->pipeline(),
-
-            'summary' => [
-                'leads' => [
-                    'value' => $leadsThisMonth,
-                    'deltaPercent' => $leadsLastMonth === 0
-                        ? null
-                        : (int) round((($leadsThisMonth - $leadsLastMonth) / $leadsLastMonth) * 100),
-                    'comparedTo' => self::MONTHS[$lastMonth->month - 1],
-                ],
-                'activeClients' => [
-                    'value' => $clients,
-                    'delta' => $clients - $clientsLastMonth,
-                    'comparedTo' => self::MONTHS[$lastMonth->month - 1],
-                ],
-                'stalled' => $this->stalled(),
-                'published' => $this->published($thisMonth),
+        return [
+            'leads' => [
+                'value' => $leadsThisMonth,
+                'deltaPercent' => $leadsLastMonth === 0
+                    ? null
+                    : (int) round((($leadsThisMonth - $leadsLastMonth) / $leadsLastMonth) * 100),
+                'comparedTo' => self::MONTHS[$lastMonth->month - 1],
             ],
-
-            'monthlyLeads' => $this->monthlyLeads(),
-            'monthlyClients' => $this->monthlyClients(),
-            'closed' => $this->closed($thisMonth),
-            'queue' => $this->queue(),
-            'load' => $this->load(),
-            'followUps' => $this->followUps(),
-        ]);
+            'activeClients' => [
+                'value' => $clients,
+                'delta' => $clients - $clientsLastMonth,
+                'comparedTo' => self::MONTHS[$lastMonth->month - 1],
+            ],
+            'stalled' => $this->stalled(),
+            'published' => $this->published($thisMonth),
+        ];
     }
 
     /**
@@ -86,7 +86,7 @@ class DashboardController extends Controller
         // Weekdays from tomorrow to the month's end, inclusive.
         $left = 0;
 
-        for ($day = Carbon::today()->addDay(); $day->lte($month->copy()->endOfMonth()); $day->addDay()) {
+        for ($day = DayAgenda::today()->addDay(); $day->lte($month->copy()->endOfMonth()); $day->addDay()) {
             $left += $day->isWeekday() ? 1 : 0;
         }
 
@@ -97,70 +97,6 @@ class DashboardController extends Controller
         ];
     }
 
-    /**
-     * What the content calendar owes this week.
-     *
-     * The dashboard's job at nine in the morning is to say what is due and
-     * what has slipped, and this is the half of that the app actually knows:
-     * every piece is a real row with a real date, a real owner and a real
-     * status. Late work is included whatever week it was meant for, because a
-     * piece that slipped in March is still owed today.
-     *
-     * @return array<string, mixed>
-     */
-    private function queue(): array
-    {
-        $today = Carbon::today();
-        $week = [$today->copy()->startOfWeek(), $today->copy()->endOfWeek()];
-        /*
-         | A thin week would leave the panel half empty beside the chart it
-         | stands next to, so the queue reaches into the following one and
-         | says where the line is. Filler would be dishonest; the next week's
-         | work is the same question asked one week further out.
-         */
-        $ahead = [$today->copy()->startOfWeek(), $today->copy()->endOfWeek()->addWeek()];
-
-        $items = Content::query()
-            ->where(fn (Builder $query) => $query
-                ->whereBetween('scheduled_for', $ahead)
-                ->orWhere(fn (Builder $late) => $late
-                    ->where('scheduled_for', '<', $today)
-                    ->where('status', '!=', Content::PUBLISHED)))
-            ->orderBy('scheduled_for')
-            ->orderByRaw('scheduled_time is null, scheduled_time')
-            ->orderBy('id')
-            ->get()
-            ->map(fn (Content $content) => [
-                ...$content->toRow(),
-                /*
-                 | Urgency, not clock order: what is already breached reads
-                 | before what is merely coming, and what is done reads last.
-                 */
-                'rank' => match (true) {
-                    $content->isLate() => 0,
-                    $content->isStuck() => 1,
-                    $content->isPublished() => 4,
-                    $content->scheduled_for->gt($week[1]) => 3,
-                    default => 2,
-                },
-            ])
-            ->sortBy('rank')
-            ->values();
-
-        $planned = Content::whereBetween('scheduled_for', $week)->count();
-
-        return [
-            'items' => $items->take(self::QUEUE_SHOWN)->all(),
-            'rest' => max($items->count() - self::QUEUE_SHOWN, 0),
-            'weekLabel' => self::MONTHS[$week[0]->month - 1],
-            'planned' => $planned,
-            'published' => Content::published()->whereBetween('scheduled_for', $week)->count(),
-            'late' => $items->where('late', true)->count(),
-            'stuck' => $items->where('stuck', true)->where('late', false)->count(),
-        ];
-    }
-
-    /** Stage totals, and how many in each have stopped moving. */
     /**
      * The conversations the team owes, soonest first.
      *
@@ -180,7 +116,7 @@ class DashboardController extends Controller
      */
     private function followUps(): array
     {
-        $today = Carbon::today();
+        $today = DayAgenda::today();
 
         $owed = LeadFollowUp::query()
             ->where('done', false)
@@ -211,7 +147,7 @@ class DashboardController extends Controller
                 ])
                 ->all(),
             'overdue' => $owed->filter(fn (LeadFollowUp $item) => $item->scheduled_for->startOfDay()->lt($today))->count(),
-            'today' => $owed->filter(fn (LeadFollowUp $item) => $item->scheduled_for->isToday())->count(),
+            'today' => $owed->filter(fn (LeadFollowUp $item) => $item->scheduled_for->isSameDay($today))->count(),
             'rest' => max($owed->count() - self::QUEUE_SHOWN, 0),
         ];
     }
@@ -236,7 +172,7 @@ class DashboardController extends Controller
      */
     private function load(): array
     {
-        $today = Carbon::today();
+        $today = DayAgenda::today();
         $week = [$today->copy()->startOfWeek(), $today->copy()->endOfWeek()];
 
         $pieces = Content::query()
@@ -247,7 +183,7 @@ class DashboardController extends Controller
             ->groupBy(fn (Content $piece) => (string) $piece->owner)
             ->map(fn ($group) => [
                 'due' => $group->count(),
-                'late' => $group->filter(fn (Content $piece) => $piece->isLate())->count(),
+                'late' => $group->filter(fn (Content $piece) => ! $piece->isPublished() && $piece->scheduled_for->lt($today))->count(),
             ]);
 
         /* The roster, not only the people who happen to have work: a name with
@@ -288,7 +224,7 @@ class DashboardController extends Controller
 
     private function pipeline(): array
     {
-        $today = Carbon::today()->toDateString();
+        $today = DayAgenda::today()->toDateString();
 
         $stats = Lead::query()
             ->active()
@@ -372,7 +308,7 @@ class DashboardController extends Controller
     /** @return array<int, array{month: string, value: int}> */
     private function monthlyLeads(): array
     {
-        $start = Carbon::today()->startOfMonth()->subMonths(11);
+        $start = DayAgenda::today()->startOfMonth()->subMonths(11);
 
         return collect(range(0, 11))
             ->map(function (int $offset) use ($start) {
@@ -389,7 +325,7 @@ class DashboardController extends Controller
     /** Active clients at the end of each of the last six months. */
     private function monthlyClients(): array
     {
-        $start = Carbon::today()->startOfMonth()->subMonths(5);
+        $start = DayAgenda::today()->startOfMonth()->subMonths(5);
 
         return collect(range(0, 5))
             ->map(fn (int $offset) => $this->clientsAtEndOf($start->copy()->addMonths($offset)))

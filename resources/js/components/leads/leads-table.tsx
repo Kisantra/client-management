@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { ChevronRight } from 'lucide-react';
 import { ChannelIcon } from '@/components/leads/channel-icon';
+import { LeadOwner } from '@/components/leads/lead-owner';
 import { StageMark, StalledMark } from '@/components/leads/stage-mark';
 import { SortHead } from '@/components/sort-head';
 import { CHANNEL_LABELS } from '@/data/dashboard';
@@ -20,12 +21,12 @@ type Props = {
 export function LeadsTable({ rows, sort, onSort }: Props) {
     return (
         <>
-            {/* Table at reading width; a six-column grid is unusable on a phone. */}
-            <div className="hidden lg:block">
+            {/* Leave space for the numbers, even with long client and owner names. */}
+            <div className="hidden overflow-x-auto @min-[57rem]:block">
                 <table className="w-full border-collapse text-left">
                     <caption className="sr-only">
-                        Daftar lead beserta tahap, asal konten, estimasi nilai,
-                        dan lama berada di tahap saat ini.
+                        Daftar lead beserta tahap, asal, penanggung jawab,
+                        estimasi nilai, dan lama berada di tahap saat ini.
                     </caption>
                     <thead>
                         <tr className="group/head border-b border-border text-[0.6875rem] font-bold tracking-[0.08em] text-muted-foreground uppercase">
@@ -40,6 +41,12 @@ export function LeadsTable({ rows, sort, onSort }: Props) {
                             </th>
                             <th scope="col" className="py-3 pr-4 font-bold">
                                 Asal
+                            </th>
+                            <th
+                                scope="col"
+                                className="w-[14%] py-3 pr-4 font-bold text-balance"
+                            >
+                                Penanggung jawab
                             </th>
                             <SortHead
                                 label="Estimasi"
@@ -80,28 +87,32 @@ export function LeadsTable({ rows, sort, onSort }: Props) {
                             >
                                 <th
                                     scope="row"
-                                    className="max-w-[18rem] py-3 pr-4 text-left font-normal"
+                                    className="w-[21%] max-w-0 py-3 pr-4 text-left font-normal"
                                 >
                                     <Link
                                         href={leadShow(lead.id)}
                                         prefetch
+                                        title={lead.company}
                                         className="block truncate font-bold underline decoration-transparent underline-offset-4 transition-colors hover:text-primary-deep hover:decoration-current"
                                     >
                                         {lead.company}
                                     </Link>
-                                    <span className="block truncate text-xs text-muted-foreground">
+                                    <span
+                                        className="block truncate text-xs text-muted-foreground"
+                                        title={`${lead.pic} · ${lead.service}`}
+                                    >
                                         {lead.pic} · {lead.service}
                                     </span>
                                 </th>
-                                <td className="py-3 pr-4">
+                                <td className="w-[11%] py-3 pr-4">
                                     <StageMark stage={lead.stage} />
                                     {lead.closedReason ? (
-                                        <span className="mt-0.5 block text-xs whitespace-nowrap text-muted-foreground">
+                                        <span className="mt-0.5 block text-xs wrap-anywhere text-muted-foreground">
                                             Berhenti · {lead.closedReason}
                                         </span>
                                     ) : null}
                                 </td>
-                                <td className="max-w-[14rem] py-3 pr-4">
+                                <td className="w-[16%] max-w-0 py-3 pr-4">
                                     <span className="flex items-center gap-1.5 truncate text-xs font-semibold text-secondary-foreground">
                                         <ChannelIcon
                                             channel={lead.channel}
@@ -111,9 +122,15 @@ export function LeadsTable({ rows, sort, onSort }: Props) {
                                             {CHANNEL_LABELS[lead.channel]}
                                         </span>
                                     </span>
-                                    <span className="block truncate text-xs text-muted-foreground">
+                                    <span
+                                        className="block truncate text-xs text-muted-foreground"
+                                        title={lead.source}
+                                    >
                                         {lead.source}
                                     </span>
+                                </td>
+                                <td className="py-3 pr-4">
+                                    <LeadOwner owner={lead.owner} />
                                 </td>
                                 <td
                                     className="py-3 pr-4 text-right font-bold whitespace-nowrap"
@@ -121,7 +138,7 @@ export function LeadsTable({ rows, sort, onSort }: Props) {
                                 >
                                     {shortRupiah(lead.value)}
                                 </td>
-                                <td className="py-3 pr-4 text-right">
+                                <td className="min-w-[5.5rem] py-3 pr-4 text-right">
                                     {lead.stalled ? (
                                         <StalledMark
                                             days={lead.daysInStage}
@@ -152,7 +169,7 @@ export function LeadsTable({ rows, sort, onSort }: Props) {
             </div>
 
             {/* Phone and tablet: one card per lead, same facts, stacked. */}
-            <ul className="flex flex-col lg:hidden">
+            <ul className="flex flex-col @min-[57rem]:hidden">
                 {rows.map((lead) => (
                     <li key={lead.id}>
                         <Link
@@ -164,10 +181,23 @@ export function LeadsTable({ rows, sort, onSort }: Props) {
                                 <span className="block truncate text-[0.8438rem] font-bold">
                                     {lead.company}
                                 </span>
-                                <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                                     <StageMark stage={lead.stage} />
                                     <span aria-hidden>·</span>
-                                    <span className="inline-flex items-center gap-1">
+                                    <span data-numeric>
+                                        {shortRupiah(lead.value)}
+                                    </span>
+                                    {lead.stalled && (
+                                        <span className="ml-auto">
+                                            <StalledMark
+                                                days={lead.daysInStage}
+                                                threshold={lead.threshold}
+                                            />
+                                        </span>
+                                    )}
+                                </span>
+                                <span className="mt-1.5 flex items-baseline gap-1.5 text-xs text-muted-foreground">
+                                    <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-secondary-foreground">
                                         <ChannelIcon
                                             channel={lead.channel}
                                             className="size-3"
@@ -175,32 +205,29 @@ export function LeadsTable({ rows, sort, onSort }: Props) {
                                         {CHANNEL_LABELS[lead.channel]}
                                     </span>
                                     <span aria-hidden>·</span>
-                                    <span data-numeric>
-                                        {shortRupiah(lead.value)}
+                                    <span className="line-clamp-2 wrap-anywhere">
+                                        {lead.source}
                                     </span>
                                 </span>
-                                {lead.stalled ? (
-                                    <span className="mt-1.5 block">
-                                        <StalledMark
-                                            days={lead.daysInStage}
-                                            threshold={lead.threshold}
-                                        />
-                                    </span>
-                                ) : lead.closedReason ? (
-                                    <span className="mt-1 block text-xs text-muted-foreground">
-                                        Berhenti · {lead.closedReason} ·{' '}
-                                        <span data-numeric>
-                                            {lead.daysInStage} hari di tahap ini
-                                        </span>
-                                    </span>
-                                ) : (
+                                <span className="mt-1.5 block">
+                                    <LeadOwner owner={lead.owner} labelled />
+                                </span>
+                                {!lead.stalled && (
                                     <span
                                         className="mt-1 block text-xs text-muted-foreground"
                                         data-numeric
                                     >
+                                        {lead.closedReason &&
+                                            `Berhenti · ${lead.closedReason} · `}
                                         {lead.daysInStage} hari di tahap ini
                                     </span>
                                 )}
+                            </span>
+                            <span
+                                className="hidden shrink-0 text-right text-xs text-muted-foreground @min-[34rem]:block"
+                                data-numeric
+                            >
+                                Masuk {entryDate(lead.entryAt)}
                             </span>
                             <ChevronRight
                                 className="size-4 shrink-0 text-muted-foreground"

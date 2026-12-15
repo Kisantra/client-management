@@ -26,9 +26,10 @@ export function LeadChart({ months }: { months: LeadMonth[] }) {
     const activeIndex = pinned ?? lastIndex;
     const active = monthlyLeads[activeIndex];
     const before = monthlyLeads[activeIndex - 1];
-    const delta = before
-        ? Math.round(((active.value - before.value) / before.value) * 100)
-        : null;
+    const delta =
+        before && before.value > 0
+            ? Math.round(((active.value - before.value) / before.value) * 100)
+            : null;
     const gap = active.value - average;
 
     return (

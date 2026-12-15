@@ -61,7 +61,7 @@ export function StatTile({
                 'group/tile flex min-w-0 flex-col rounded-xl border transition-[box-shadow,border-color,transform] duration-200',
                 href && 'active:scale-[0.99]',
                 isAnchor
-                    ? 'border-transparent bg-[linear-gradient(150deg,var(--primary),var(--primary-deep))] text-white shadow-teal hover:shadow-teal-lg'
+                    ? 'border-transparent bg-[linear-gradient(150deg,var(--primary),var(--primary-deep))] text-primary-foreground shadow-teal hover:shadow-teal-lg'
                     : cn(
                           'border-border bg-card text-card-foreground shadow-lift',
                           /* Nothing to click, so nothing reacts to a pointer. */
@@ -75,7 +75,9 @@ export function StatTile({
                 <span
                     className={cn(
                         'mb-2.5 flex items-center gap-1.5 text-[0.8438rem] leading-tight font-semibold',
-                        isAnchor ? 'text-white' : 'text-muted-foreground',
+                        isAnchor
+                            ? 'text-primary-foreground'
+                            : 'text-muted-foreground',
                     )}
                     title={hint}
                 >
@@ -84,7 +86,7 @@ export function StatTile({
                         className={cn(
                             'size-3.5 shrink-0',
                             isAnchor
-                                ? 'text-white/70'
+                                ? 'text-primary-foreground/70'
                                 : 'text-muted-foreground',
                         )}
                         strokeWidth={2}
@@ -106,7 +108,7 @@ export function StatTile({
                             <span
                                 className={
                                     isAnchor
-                                        ? 'text-white'
+                                        ? 'text-primary-foreground'
                                         : 'text-muted-foreground'
                                 }
                             >
@@ -132,7 +134,7 @@ export function StatTile({
                     className={cn(
                         'flex items-center gap-1.5 border-t px-4 py-2.5 text-xs font-bold transition-colors sm:px-[1.125rem]',
                         isAnchor
-                            ? 'border-white/20 text-white'
+                            ? 'border-primary-foreground/20 text-primary-foreground'
                             : 'border-border text-secondary-foreground group-hover/tile:text-primary-deep',
                     )}
                 >
@@ -161,7 +163,7 @@ function DeltaPill({
         <span
             className={cn(
                 'inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[0.6875rem] font-extrabold',
-                isAnchor && 'bg-white text-primary',
+                isAnchor && 'bg-primary-foreground text-primary',
                 !isAnchor &&
                     direction === 'up' &&
                     'bg-primary-soft text-primary-deep',

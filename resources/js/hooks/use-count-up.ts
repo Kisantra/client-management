@@ -1,16 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
-const prefersReducedMotion = () =>
-    typeof window !== 'undefined' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motion =
+    typeof window === 'undefined'
+        ? undefined
+        : window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function subscribe(listener: () => void) {
+    motion?.addEventListener('change', listener);
+
+    return () => motion?.removeEventListener('change', listener);
+}
+
+const prefersReducedMotion = () => motion?.matches ?? false;
 
 /**
  * Counts a figure up to its value once, on mount.
  *
  * The figure is the reveal, so the motion belongs to it. Under
  * `prefers-reduced-motion` the value is simply there from the first frame.
- * Rendering is client-only in this app, so starting at zero costs no hydration
- * mismatch.
  */
 export function useCountUp(
     target: number,
@@ -19,8 +26,12 @@ export function useCountUp(
     /** Decimals to keep while counting. A rate would otherwise sit at 0. */
     precision = 0,
 ) {
-    const [reduced] = useState(prefersReducedMotion);
-    const [value, setValue] = useState(() => (reduced ? target : 0));
+    const reduced = useSyncExternalStore(
+        subscribe,
+        prefersReducedMotion,
+        () => false,
+    );
+    const [value, setValue] = useState(0);
 
     useEffect(() => {
         if (reduced) {

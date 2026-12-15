@@ -9,7 +9,7 @@ afterEach(fn () => Carbon::setTestNow());
 /** Every window any page offers. */
 const OFFERED = [
     'minggu-ini', 'minggu-lalu', 'bulan-ini', 'bulan-lalu', 'bulan-depan', 'kuartal', 'tahun',
-    '30hari', '90hari', '6bulan', 'semua', 'khusus',
+    '7hari', '30hari', '90hari', '365hari', '6bulan', 'semua', 'khusus',
 ];
 
 function window(string $key, ?string $from = null, ?string $to = null): Period
@@ -31,6 +31,8 @@ it('resolves every named window against today', function (string $key, string $f
     ['bulan-depan', '2026-09-01', '2026-09-30'],
     ['kuartal', '2026-07-01', '2026-09-30'],
     ['tahun', '2026-01-01', '2026-12-31'],
+    ['7hari', '2026-08-14', '2026-08-20'],
+    ['365hari', '2025-08-21', '2026-08-20'],
     ['30hari', '2026-07-22', '2026-08-20'],
     ['90hari', '2026-05-23', '2026-08-20'],
 ]);

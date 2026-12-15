@@ -28,7 +28,7 @@ class Attachments
     public const DISK = 'local';
 
     /**
-     * @param  array<int, UploadedFile>  $files
+     * @param  array<int, UploadedFile|null>  $files
      * @return array<int, LeadAttachment>
      */
     public static function store(Lead $lead, array $files, ?LeadNote $note = null, ?string $stage = null): array
@@ -50,7 +50,7 @@ class Attachments
                 'stage' => $stage,
                 'name' => $file->getClientOriginalName(),
                 'path' => $path,
-                'mime' => $file->getClientMimeType(),
+                'mime' => $file->getMimeType(),
                 'size' => $file->getSize(),
             ]);
         }
@@ -94,12 +94,25 @@ class Attachments
         return $disk->response(
             $attachment->path,
             $attachment->name,
-            array_filter(['Content-Type' => $attachment->mime]),
+            [
+                'Content-Type' => self::previewType($attachment),
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, no-store',
+            ],
             'inline',
         );
     }
 
-    /** The shape the detail page renders a file chip from. */
+    private static function previewType(LeadAttachment $attachment): string
+    {
+        // Older rows kept the upload's browser-supplied MIME type.
+        return match ($attachment->mime) {
+            'application/pdf', 'image/jpeg', 'image/png', 'image/webp' => $attachment->mime,
+            default => 'application/octet-stream',
+        };
+    }
+
+    /** @return array{id: int, name: string, url: string, size: int, mime: string, available: bool} */
     public static function toArray(LeadAttachment $attachment): array
     {
         return [
@@ -107,6 +120,8 @@ class Attachments
             'name' => $attachment->name,
             'url' => $attachment->url(),
             'size' => $attachment->size,
+            'mime' => self::previewType($attachment),
+            'available' => Storage::disk(self::DISK)->exists($attachment->path),
         ];
     }
 }

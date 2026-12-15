@@ -434,7 +434,6 @@ class ClientController extends Controller
     {
         return [
             ...$lead->toRow(),
-            'owner' => $lead->owner ?: null,
             'city' => $lead->city,
             'stage' => $lead->stage,
             'stageLabel' => Pipeline::label($lead->stage),

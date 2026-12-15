@@ -44,7 +44,7 @@ export function CountChip({
                 className={cn(
                     'rounded-full px-1.5 py-px text-[0.6875rem] font-extrabold',
                     active
-                        ? 'bg-white/20 text-white'
+                        ? 'bg-black/10 text-inherit'
                         : 'bg-neutral-soft text-muted-foreground',
                 )}
                 data-numeric

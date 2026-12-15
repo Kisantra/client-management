@@ -264,6 +264,7 @@ class Lead extends Model
             'id' => $this->id,
             'company' => $this->displayName(),
             'pic' => $this->pic,
+            'owner' => $this->owner ?: null,
             'stage' => $this->stage,
             'channel' => $this->channel,
             'source' => $this->source ?: 'Tidak dicatat',

@@ -1,27 +1,33 @@
-import { ListChecks } from 'lucide-react';
-import { ModulePlaceholder } from '@/components/module-placeholder';
+import { Head } from '@inertiajs/react';
+import { MyDay } from '@/components/dashboard/my-day';
+import type { Agenda } from '@/data/agenda';
+import { asDate } from '@/data/leads';
 import { tasks } from '@/routes';
 
-export default function Task() {
+export default function Tasks({ agenda }: { agenda: Agenda }) {
     return (
-        <ModulePlaceholder
-            title="Task"
-            icon={ListChecks}
-            description="Semua tugas tim beserta penanggung jawab dan tenggatnya, tidak hanya yang jatuh tempo hari ini."
-            planned={[
-                'Daftar tugas dengan filter per anggota, per client, dan per tenggat.',
-                'Penugasan dan perpindahan tugas antar anggota tim.',
-                'Riwayat penyelesaian untuk melihat pola tugas yang sering telat.',
-            ]}
-        />
+        <>
+            <Head title="Tugas" />
+            <div className="animate-settle mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-5 p-4 sm:p-6">
+                <header>
+                    <h1 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-[1.5625rem]">
+                        Tugas
+                    </h1>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        {asDate(agenda.today).toLocaleDateString('id-ID', {
+                            weekday: 'long',
+                            day: 'numeric',
+                            month: 'long',
+                            year: 'numeric',
+                        })}
+                    </p>
+                </header>
+                <MyDay agenda={agenda} full />
+            </div>
+        </>
     );
 }
 
-Task.layout = {
-    breadcrumbs: [
-        {
-            title: 'Task',
-            href: tasks(),
-        },
-    ],
+Tasks.layout = {
+    breadcrumbs: [{ title: 'Tugas', href: tasks() }],
 };

@@ -130,14 +130,7 @@ function Row({ item }: { item: FollowUp }) {
     return (
         <Link
             href={leadShow(item.leadId)}
-            className={cn(
-                '-mx-2 flex items-start gap-3.5 rounded-md px-2.5 py-2.5 transition-colors',
-                /* A breached row already carries the alarm wash, so its hover
-                   has to deepen that rather than replace it. */
-                late
-                    ? 'bg-destructive-soft hover:bg-destructive/15'
-                    : 'hover:bg-neutral-soft',
-            )}
+            className="-mx-2 flex items-start gap-3.5 rounded-md px-2.5 py-2.5 transition-colors hover:bg-neutral-soft"
         >
             <span className="w-[4.5rem] shrink-0 self-center">
                 <span
@@ -193,7 +186,7 @@ function Row({ item }: { item: FollowUp }) {
             </span>
 
             {late ? (
-                <span className="mt-px shrink-0 rounded-full bg-destructive px-2.5 py-1 text-[0.6875rem] font-extrabold whitespace-nowrap text-destructive-foreground">
+                <span className="mt-px shrink-0 rounded-full bg-destructive-soft px-2.5 py-1 text-[0.6875rem] font-bold whitespace-nowrap text-destructive">
                     Telat {item.daysLate} hari
                 </span>
             ) : (

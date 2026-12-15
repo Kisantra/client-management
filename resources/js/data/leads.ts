@@ -36,6 +36,8 @@ export type Lead = {
     /** Full display name, entity included: "PT Sinar Rejeki". */
     company: string;
     pic: string;
+    /** The team member handling the lead. The PIC is the client's contact. */
+    owner: string | null;
     stage: string;
     channel: ChannelKey;
     /** The content the lead came in from — the chain this product exists for. */
@@ -70,7 +72,6 @@ export type LeadDetail = Lead & {
     npwp: string | null;
     address: string | null;
     city: string | null;
-    owner: string | null;
     office: { lat: number; lng: number } | null;
     closedNote: string | null;
     /** The piece on the calendar it came from, when the source is one. */
@@ -130,6 +131,8 @@ export type NoteFile = {
     name: string;
     url: string;
     size: number;
+    mime: string;
+    available: boolean;
 };
 
 export type LeadNote = {
