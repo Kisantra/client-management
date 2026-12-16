@@ -71,6 +71,57 @@ it('shows the team owner separately from the client contact and lead source', fu
         ->where('columns.0.rows.0.owner', 'Rani Wijaya'));
 });
 
+it('filters the entire pipeline by exact owner including unassigned leads', function () {
+    lead(['owner' => 'Ayu', 'stage' => 'deal', 'value' => 9_000_000]);
+    lead(['owner' => 'Ayu Lestari']);
+    lead(['owner' => 'Ayu', 'status' => Lead::CLOSED]);
+    lead(['owner' => 'Ayu', 'stage' => 'client']);
+    lead(['owner' => 'Ayu', 'entered_at' => '2026-07-11']);
+    lead(['owner' => null]);
+    lead(['owner' => '']);
+
+    $this->get(route('leads', ['pj' => 'Ayu']))->assertInertia(fn ($page) => $page
+        ->where('filters.pj', 'Ayu')->where('totals.count', 1)
+        ->where('totals.deals', 1)->where('totals.value', 9_000_000)
+        ->where('closedCount', 1)->where('stages.4.count', 1)
+        ->where('rows.data.0.owner', 'Ayu'));
+    $this->get(route('leads', ['pj' => 'tanpa']))->assertInertia(fn ($page) => $page
+        ->where('totals.count', 2)->where('closedCount', 0));
+    $this->get(route('leads', ['pj' => 'Ayu', 'view' => 'papan', 'grup' => 'channel', 'bagian' => 'web']))
+        ->assertInertia(fn ($page) => $page
+            ->where('groups', [])->where('rows', null)->where('totals.count', 1)
+            ->where('columns.0.count', 0)->where('columns.4.rows.0.owner', 'Ayu'));
+});
+
+it('groups all matching leads before paging and sorts within the open group', function () {
+    foreach (range(1, 7) as $i) {
+        lead(['owner' => 'Ayu', 'value' => $i * 1_000_000]);
+    }
+    lead(['owner' => 'Bayu', 'stage' => 'deal', 'value' => 3_000_000, 'service' => 'PPN', 'channel' => 'web']);
+    lead(['owner' => null, 'value' => 1_000_000]);
+    lead(['owner' => '', 'value' => 2_000_000]);
+    lead(['owner' => 'Ayu', 'status' => Lead::CLOSED]);
+
+    $this->get(route('leads', ['grup' => 'pj', 'urut' => 'nilai', 'page' => 2]))
+        ->assertInertia(fn ($page) => $page
+            ->where('totals.count', 10)->where('totals.value', 34_000_000)
+            ->where('groups.0.label', 'Ayu')->where('groups.0.count', 7)
+            ->where('groups.0.value', 28_000_000)->where('groups.2.key', 'tanpa')
+            ->where('groups.2.count', 2)->where('filters.bagian', 'Ayu')
+            ->where('rows.total', 7)->has('rows.data', 2)->where('rows.data.0.value', 2_000_000));
+    $this->get(route('leads', ['grup' => 'pj', 'bagian' => 'tanpa']))
+        ->assertInertia(fn ($page) => $page->where('rows.total', 2)->where('rows.data.0.owner', null));
+    foreach (['tahap' => 'deal', 'layanan' => 'PPN', 'channel' => 'web'] as $grup => $bagian) {
+        $this->get(route('leads', compact('grup', 'bagian')))->assertInertia(fn ($page) => $page
+            ->has('groups', 2)->where('filters.bagian', $bagian)
+            ->where('rows.total', 1)->where('rows.data.0.owner', 'Bayu'));
+    }
+    $this->get(route('leads', ['grup' => 'pj', 'bagian' => 'Ayu', 'channel' => 'web']))
+        ->assertInertia(fn ($page) => $page->has('groups', 1)->where('filters.bagian', 'Bayu'));
+    $this->get(route('leads', ['grup' => 'unknown']))
+        ->assertInertia(fn ($page) => $page->where('groups', [])->where('rows.total', 10));
+});
+
 it('leaves running clients to the Clients page', function () {
     lead();
     lead(['company' => 'Bumi Artha', 'stage' => 'client']);

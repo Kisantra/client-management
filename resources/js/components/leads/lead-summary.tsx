@@ -20,7 +20,7 @@ const compact = new Intl.NumberFormat('id-ID', {
     maximumFractionDigits: 2,
 });
 
-function Money({ amount }: { amount: number }) {
+export function Money({ amount }: { amount: number }) {
     const full = rupiah.format(amount);
 
     if (amount < 1_000_000) {
