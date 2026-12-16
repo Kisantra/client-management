@@ -1,8 +1,17 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { CalendarSearch, Columns3, Plus, Rows3, Search, X } from 'lucide-react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import {
+    CalendarSearch,
+    Columns3,
+    Plus,
+    RotateCcw,
+    Rows3,
+    Search,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { CountChip } from '@/components/count-chip';
 import { FilterSelect } from '@/components/filter-select';
+import { GroupSelect, LeadGroups } from '@/components/leads/lead-groups';
+import type { GroupBy, LeadGroup } from '@/components/leads/lead-groups';
 import { LeadSummary } from '@/components/leads/lead-summary';
 import type { LeadTotals } from '@/components/leads/lead-summary';
 import { LeadsBoard } from '@/components/leads/leads-board';
@@ -19,6 +28,10 @@ import type { Lead } from '@/data/leads';
 import { cn } from '@/lib/utils';
 import { leads } from '@/routes';
 import { create as leadsCreate } from '@/routes/leads';
+import type { SharedProps } from '@/types/shared';
+
+const filterStyle =
+    'min-w-0 gap-1 px-2 text-xs sm:w-full @min-[20rem]:px-3 @min-[20rem]:text-[0.8438rem] @min-[47rem]:w-auto @min-[47rem]:px-2 @min-[58rem]:px-3 @min-[47rem]:grow @min-[58rem]:grow-0 data-[size=default]:h-[2.625rem] [&_[data-slot=select-value]]:truncate [&_[data-slot=select-value]]:block';
 
 const SORTS: { key: LeadSort; label: string }[] = [
     { key: 'lama', label: 'Terlama di tahap' },
@@ -30,6 +43,9 @@ const SORTS: { key: LeadSort; label: string }[] = [
 
 type Filters = {
     tahap: string;
+    pj: string;
+    grup: GroupBy;
+    bagian: string | null;
     status: string;
     channel: string;
     q: string;
@@ -43,6 +59,7 @@ type Filters = {
 
 type Props = {
     filters: Filters;
+    groups: LeadGroup[];
     stages: { key: string; label: string; count: number }[];
     /** How many match the filters but have stopped, whatever is being shown. */
     closedCount: number;
@@ -65,6 +82,8 @@ type Props = {
 const DEFAULTS: Record<string, string> = {
     periode: 'bulan-ini',
     tahap: 'semua',
+    pj: 'semua',
+    grup: 'tanpa',
     status: 'semua',
     channel: 'semua',
     urut: 'lama',
@@ -74,6 +93,7 @@ const DEFAULTS: Record<string, string> = {
 
 export default function Leads({
     filters,
+    groups,
     period,
     periodDates,
     periodOptions,
@@ -83,6 +103,13 @@ export default function Leads({
     rows,
     columns,
 }: Props) {
+    const team = usePage<SharedProps>().props.team ?? [];
+    const owners = team.map((member) => member.name);
+
+    if (!['semua', 'tanpa', ...owners].includes(filters.pj)) {
+        owners.push(filters.pj);
+    }
+
     /** The one control that types faster than the server can answer. */
     const [query, setQuery] = useState(filters.q);
     const typing = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -109,6 +136,9 @@ export default function Leads({
 
         const next: Record<string, string> = {
             tahap: filters.tahap,
+            pj: filters.pj,
+            grup: filters.grup,
+            bagian: filters.bagian ?? '',
             status: filters.status,
             channel: filters.channel,
             periode: period.key,
@@ -122,6 +152,18 @@ export default function Leads({
 
         for (const [key, value] of Object.entries(patch)) {
             next[key] = value === null ? '' : String(value);
+        }
+
+        if (
+            next.view === 'papan' ||
+            next.grup !== filters.grup ||
+            next.grup === 'tanpa'
+        ) {
+            delete next.bagian;
+        }
+
+        if (next.view === 'papan') {
+            delete next.tahap;
         }
 
         // Named windows stay relative, even when a bookmarked URL is reopened.
@@ -166,10 +208,17 @@ export default function Leads({
     const closedView = filters.tampil === 'tutup';
     const hasFilters =
         filters.tahap !== 'semua' ||
+        filters.pj !== 'semua' ||
         filters.status === 'mandek' ||
         filters.channel !== 'semua' ||
         filters.q !== '' ||
         filters.tampil !== 'aktif';
+
+    const canReset =
+        hasFilters ||
+        period.key !== DEFAULTS.periode ||
+        filters.grup !== 'tanpa';
+    const resetBySearch = canReset && (boardView || closedView);
 
     const reset = () => {
         setQuery('');
@@ -216,7 +265,22 @@ export default function Leads({
                             className="min-w-0 flex-1 justify-between @min-[47rem]:max-w-64 @min-[47rem]:flex-none"
                             onChange={(next) => go(next)}
                         />
-                        <div className="flex shrink-0 rounded-md border border-border bg-card p-1 shadow-lift">
+                        <div
+                            className="relative isolate flex shrink-0 rounded-md border border-border bg-card p-1 shadow-lift"
+                            role="group"
+                            aria-label="Tampilan lead"
+                        >
+                            <span
+                                aria-hidden
+                                className="pointer-events-none absolute inset-1 -z-10"
+                            >
+                                <span
+                                    className={cn(
+                                        'block h-full w-1/2 rounded-sm bg-primary motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out',
+                                        boardView && 'translate-x-full',
+                                    )}
+                                />
+                            </span>
                             <ViewButton
                                 active={!boardView}
                                 onClick={() => go({ view: 'tabel' })}
@@ -247,12 +311,6 @@ export default function Leads({
                     </Button>
                 </div>
 
-                <LeadSummary
-                    totals={totals}
-                    closed={closedView}
-                    loading={loading}
-                />
-
                 {failed && (
                     <p role="alert" className="text-sm text-destructive">
                         Koneksi terputus. Data sebelumnya masih ditampilkan.
@@ -260,60 +318,74 @@ export default function Leads({
                     </p>
                 )}
 
-                {/* Stage filter doubles as the pipeline read: counts stay visible. */}
                 <div
+                    inert={boardView}
                     className={cn(
-                        '-mx-1 -mb-2 overflow-x-auto px-1 pb-1',
-                        boardView && 'hidden',
+                        'grid min-w-0 grid-cols-1 motion-safe:transition-[grid-template-rows,opacity,visibility,margin-bottom] motion-safe:duration-300 motion-safe:ease-out',
+                        boardView
+                            ? 'invisible -mb-4 grid-rows-[0fr] opacity-0 sm:-mb-5'
+                            : 'grid-rows-[1fr] opacity-100',
                     )}
                 >
-                    <div className="flex min-w-max gap-2">
-                        <CountChip
-                            label="Semua"
-                            count={total}
-                            active={filters.tahap === 'semua'}
-                            onClick={() => go({ tahap: 'semua' })}
+                    <div className="min-h-0 min-w-0 overflow-clip [overflow-clip-margin:4px]">
+                        <LeadSummary
+                            totals={totals}
+                            closed={closedView}
+                            loading={loading}
                         />
-                        {stages.map((item) => (
-                            <CountChip
-                                key={item.key}
-                                label={item.label}
-                                count={item.count}
-                                active={filters.tahap === item.key}
-                                onClick={() => go({ tahap: item.key })}
-                            />
-                        ))}
+                        <div className="-mx-1 mt-4 overflow-x-auto px-1 pb-1 sm:mt-5">
+                            <div className="flex min-w-max gap-2">
+                                <CountChip
+                                    label="Semua"
+                                    count={total}
+                                    active={filters.tahap === 'semua'}
+                                    onClick={() => go({ tahap: 'semua' })}
+                                />
+                                {stages.map((item) => (
+                                    <CountChip
+                                        key={item.key}
+                                        label={item.label}
+                                        count={item.count}
+                                        active={filters.tahap === item.key}
+                                        onClick={() => go({ tahap: item.key })}
+                                    />
+                                ))}
 
-                        {/* Set apart, because stopping is not a step forward.
-                            The stage chips keep working inside it, which is how
-                            you ask where leads are being lost. */}
-                        <span
-                            className="mx-1 w-px shrink-0 self-stretch bg-border"
-                            aria-hidden
-                        />
+                                {/* Stopping is separate from the stage where the lead stopped. */}
+                                <span
+                                    className="mx-1 w-px shrink-0 self-stretch bg-border"
+                                    aria-hidden
+                                />
 
-                        <CountChip
-                            label="Tidak lanjut"
-                            count={closedCount}
-                            active={closedView}
-                            tone="closed"
-                            onClick={() =>
-                                go(
-                                    closedView
-                                        ? { tampil: 'aktif' }
-                                        : {
-                                              tampil: 'tutup',
-                                              view: 'tabel',
-                                              status: 'semua',
-                                          },
-                                )
-                            }
-                        />
+                                <CountChip
+                                    label="Tidak lanjut"
+                                    count={closedCount}
+                                    active={closedView}
+                                    tone="closed"
+                                    onClick={() =>
+                                        go(
+                                            closedView
+                                                ? { tampil: 'aktif' }
+                                                : {
+                                                      tampil: 'tutup',
+                                                      view: 'tabel',
+                                                      status: 'semua',
+                                                  },
+                                        )
+                                    }
+                                />
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 @min-[39rem]:grid-cols-4 @min-[50rem]:flex @min-[50rem]:items-center">
-                    <label className="col-span-2 flex min-w-0 items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2.5 text-muted-foreground shadow-lift transition-[box-shadow,border-color] focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-ring/40 @min-[39rem]:col-span-4 @min-[50rem]:flex-1">
+                <div className="relative grid grid-cols-2 gap-2.5 @min-[47rem]:flex @min-[47rem]:flex-wrap @min-[47rem]:items-center @min-[58rem]:flex-nowrap">
+                    <label
+                        className={cn(
+                            'col-span-2 flex min-w-0 items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2.5 text-muted-foreground shadow-lift transition-[box-shadow,border-color] focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-ring/40 @min-[47rem]:w-full @min-[58rem]:flex-1',
+                            resetBySearch && 'mr-11 @min-[47rem]:mr-0',
+                        )}
+                    >
                         <Search
                             className="size-4 shrink-0"
                             strokeWidth={1.75}
@@ -324,13 +396,14 @@ export default function Leads({
                             type="search"
                             value={query}
                             onChange={(event) => search(event.target.value)}
-                            placeholder="Cari nama, PJ, PIC, layanan…"
+                            placeholder="Cari lead…"
+                            title="Cari nama, PIC, PJ, layanan, atau sumber lead"
                             className="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-[0.8438rem]"
                         />
                     </label>
 
                     <FilterSelect
-                        className="min-w-0 gap-1 px-2 text-xs sm:w-full @min-[20rem]:px-3 @min-[20rem]:text-[0.8438rem] @min-[50rem]:w-auto"
+                        className={filterStyle}
                         label="Channel"
                         value={filters.channel}
                         onChange={(value) => go({ channel: value })}
@@ -343,7 +416,26 @@ export default function Leads({
                     />
 
                     <FilterSelect
-                        className="min-w-0 gap-1 px-2 text-xs sm:w-full @min-[20rem]:px-3 @min-[20rem]:text-[0.8438rem] @min-[50rem]:w-auto"
+                        className={cn(
+                            filterStyle,
+                            '@min-[47rem]:max-w-40',
+                            filters.pj !== 'semua' &&
+                                'border-primary/30 bg-primary-soft text-primary-deep dark:bg-primary-soft',
+                        )}
+                        label="Penanggung jawab"
+                        value={filters.pj}
+                        onChange={(value) => go({ pj: value })}
+                        options={[
+                            { value: 'semua', label: 'Semua PJ' },
+                            { value: 'tanpa', label: 'Tanpa PJ' },
+                            ...owners.map((name) => ({
+                                value: name,
+                                label: name,
+                            })),
+                        ]}
+                    />
+                    <FilterSelect
+                        className={filterStyle}
                         label="Urutkan"
                         value={filters.urut}
                         onChange={(value) => go({ urut: value })}
@@ -352,6 +444,12 @@ export default function Leads({
                             label: item.label,
                         }))}
                     />
+                    {!boardView && (
+                        <GroupSelect
+                            value={filters.grup}
+                            onChange={(grup) => go({ grup })}
+                        />
+                    )}
 
                     {closedView ? null : (
                         <button
@@ -386,80 +484,65 @@ export default function Leads({
                         </button>
                     )}
 
-                    {hasFilters || period.key !== DEFAULTS.periode ? (
+                    {canReset ? (
                         <button
                             type="button"
                             onClick={reset}
-                            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md px-2 py-2.5 text-[0.8438rem] font-bold text-muted-foreground underline decoration-transparent underline-offset-4 transition-colors hover:text-destructive hover:decoration-current sm:justify-start"
+                            title="Atur ulang filter"
+                            className={cn(
+                                'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md px-2 py-2.5 text-[0.8438rem] font-bold text-muted-foreground transition-colors hover:bg-neutral-soft hover:text-primary-deep',
+                                resetBySearch &&
+                                    'absolute top-0 right-0 h-11 @min-[47rem]:static',
+                            )}
                         >
-                            <X
-                                className="size-3.5"
-                                strokeWidth={2.5}
+                            <RotateCcw
+                                className="size-4"
+                                strokeWidth={2}
                                 aria-hidden
                             />
-                            Atur ulang
+                            <span
+                                className={
+                                    resetBySearch
+                                        ? 'sr-only'
+                                        : '@min-[47rem]:sr-only'
+                                }
+                            >
+                                Atur ulang
+                            </span>
                         </button>
                     ) : null}
                 </div>
 
-                {totals.count === 0 ? (
-                    <section className="min-w-0 rounded-xl border border-border bg-card shadow-lift">
-                        <EmptyResult
-                            filtered={hasFilters}
-                            bounded={period.key !== 'semua'}
-                            onReset={reset}
-                            onAllTime={() => go({ periode: 'semua' })}
-                        />
-                    </section>
-                ) : boardView && columns ? (
-                    <>
-                        <LeadsBoard
-                            columns={columns}
-                            loadMore={(stage, per) => go({ kolom: stage, per })}
-                        />
-                        <p className="text-xs text-muted-foreground">
-                            Seret kartu antar kolom, atau pakai menu di tiap
-                            kartu.{' '}
-                            <span
-                                className="font-bold text-foreground"
-                                data-numeric
-                            >
-                                {totals.count}
-                            </span>{' '}
-                            lead · estimasi{' '}
-                            <span
-                                className="font-bold text-foreground"
-                                data-numeric
-                            >
-                                {rupiah.format(totals.value)}
-                            </span>
-                        </p>
-                    </>
-                ) : rows ? (
-                    <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-lift">
-                        <div className="min-w-0 px-3.5 sm:px-4">
-                            <LeadsTable
-                                rows={rows.data}
-                                sort={filters.urut}
-                                onSort={(urut) => go({ urut })}
+                <div
+                    key={filters.view}
+                    aria-busy={loading}
+                    className="flex min-w-0 flex-col gap-4 motion-safe:animate-in motion-safe:duration-300 motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
+                >
+                    {totals.count === 0 ? (
+                        <section className="min-w-0 rounded-xl border border-border bg-card shadow-lift">
+                            <EmptyResult
+                                filtered={hasFilters}
+                                bounded={period.key !== 'semua'}
+                                onReset={reset}
+                                onAllTime={() => go({ periode: 'semua' })}
                             />
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-3.5 text-xs sm:p-4">
-                            <p className="text-muted-foreground">
-                                Menampilkan{' '}
+                        </section>
+                    ) : boardView && columns ? (
+                        <>
+                            <LeadsBoard
+                                columns={columns}
+                                loadMore={(stage, per) =>
+                                    go({ kolom: stage, per })
+                                }
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                Seret kartu antar kolom, atau pakai menu di tiap
+                                kartu.{' '}
                                 <span
                                     className="font-bold text-foreground"
                                     data-numeric
                                 >
-                                    {rows.from}–{rows.to}
-                                </span>{' '}
-                                dari{' '}
-                                <span
-                                    className="font-bold text-foreground"
-                                    data-numeric
-                                >
-                                    {rows.total}
+                                    {totals.count}
                                 </span>{' '}
                                 lead · estimasi{' '}
                                 <span
@@ -469,15 +552,75 @@ export default function Leads({
                                     {rupiah.format(totals.value)}
                                 </span>
                             </p>
+                        </>
+                    ) : rows ? (
+                        <LeadGroups
+                            key={filters.grup}
+                            by={filters.grup}
+                            groups={groups}
+                            selected={filters.bagian}
+                            onSelect={(bagian) => go({ bagian })}
+                        >
+                            <section
+                                className={cn(
+                                    'flex min-w-0 flex-col overflow-hidden bg-card',
+                                    !groups.length &&
+                                        'rounded-xl border border-border shadow-lift',
+                                )}
+                            >
+                                <div className="min-w-0 px-3.5 sm:px-4">
+                                    <LeadsTable
+                                        rows={rows.data}
+                                        sort={filters.urut}
+                                        onSort={(urut) => go({ urut })}
+                                    />
+                                </div>
 
-                            <ListPager
-                                current={rows.current}
-                                last={rows.last}
-                                onPage={(page) => go({ page })}
-                            />
-                        </div>
-                    </section>
-                ) : null}
+                                {(!groups.length || rows.last > 1) && (
+                                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3.5 py-2 text-xs sm:px-4">
+                                        <p className="text-muted-foreground">
+                                            Menampilkan{' '}
+                                            <span
+                                                className="font-bold text-foreground"
+                                                data-numeric
+                                            >
+                                                {rows.from}–{rows.to}
+                                            </span>{' '}
+                                            dari{' '}
+                                            <span
+                                                className="font-bold text-foreground"
+                                                data-numeric
+                                            >
+                                                {rows.total}
+                                            </span>{' '}
+                                            lead
+                                            {!groups.length && (
+                                                <>
+                                                    {' '}
+                                                    · estimasi{' '}
+                                                    <span
+                                                        className="font-bold text-foreground"
+                                                        data-numeric
+                                                    >
+                                                        {rupiah.format(
+                                                            totals.value,
+                                                        )}
+                                                    </span>
+                                                </>
+                                            )}
+                                        </p>
+
+                                        <ListPager
+                                            current={rows.current}
+                                            last={rows.last}
+                                            onPage={(page) => go({ page })}
+                                        />
+                                    </div>
+                                )}
+                            </section>
+                        </LeadGroups>
+                    ) : null}
+                </div>
             </div>
         </>
     );
@@ -500,9 +643,9 @@ function ViewButton({
             onClick={onClick}
             aria-pressed={active}
             className={cn(
-                'flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[0.8438rem] font-bold transition-colors @min-[24rem]:px-3',
+                'flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 py-1.5 text-[0.8438rem] font-bold transition-colors @min-[24rem]:px-3',
                 active
-                    ? 'bg-primary text-primary-foreground'
+                    ? 'text-primary-foreground'
                     : 'text-secondary-foreground hover:text-primary-deep',
             )}
         >

@@ -5,6 +5,7 @@ import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ChannelIcon } from '@/components/leads/channel-icon';
 import { LeadOwner } from '@/components/leads/lead-owner';
+import { Money } from '@/components/leads/lead-summary';
 import { STAGE_DOT } from '@/components/leads/stage-mark';
 import { StageMoveDialog } from '@/components/leads/stage-move-dialog';
 import {
@@ -303,7 +304,7 @@ export function LeadsBoard({ columns, loadMore }: Props) {
                                             className="font-semibold text-muted-foreground"
                                             data-numeric
                                         >
-                                            {shortRupiah(column.value)}
+                                            <Money amount={column.value} />
                                         </span>
                                         {column.stalled > 0 ? (
                                             <span

@@ -26,6 +26,16 @@ class LeadController extends Controller
     /** Rows per page in the table. */
     private const PER_PAGE = 15;
 
+    private const PER_GROUP = 5;
+
+    /** The query string may only select one of these columns. */
+    private const GROUP_COLUMNS = [
+        'pj' => 'owner',
+        'tahap' => 'stage',
+        'channel' => 'channel',
+        'layanan' => 'service',
+    ];
+
     /** Cards loaded per board column before the column asks for more. */
     private const PER_COLUMN = 20;
 
@@ -70,6 +80,23 @@ class LeadController extends Controller
             $stats = $stats->only($filters['tahap']);
         }
 
+        $groups = [];
+        if (! $board && $filters['grup'] !== 'tanpa') {
+            // Count the whole selection before narrowing the row query to the open group.
+            $column = self::GROUP_COLUMNS[$filters['grup']];
+            $groups = $this->groupTotals(clone $matching, $column);
+            $key = $filters['bagian'];
+            if (! in_array($key, array_column($groups, 'key'), true)) {
+                $key = $groups[0]['key'] ?? null;
+            }
+            $filters['bagian'] = $key;
+            if ($key !== null) {
+                $this->constrainGroup($matching, $column, $key);
+            }
+        } else {
+            $filters['bagian'] = null;
+        }
+
         return Inertia::render('leads', [
             'filters' => $filters,
             'period' => $period->toArray(),
@@ -78,6 +105,7 @@ class LeadController extends Controller
             'stages' => $stages,
             'closedCount' => $unscoped->closed()->count(),
             'totals' => $this->totals($stats),
+            'groups' => $groups,
             'rows' => $board ? null : $this->page($matching, $filters),
             'columns' => $board ? $this->columns($matching, $filters, $stats) : null,
         ]);
@@ -350,11 +378,17 @@ class LeadController extends Controller
         $view = (string) $request->query('view', 'tabel');
         $tampil = (string) $request->query('tampil', 'aktif');
         $kolom = (string) $request->query('kolom', '');
+        $pj = $request->query('pj');
+        $grup = $request->query('grup');
+        $bagian = $request->query('bagian');
 
         return [
             'tahap' => in_array($tahap, $stages, true) ? $tahap : 'semua',
             'status' => $request->query('status') === 'mandek' ? 'mandek' : 'semua',
             'channel' => in_array($channel, $channels, true) ? $channel : 'semua',
+            'pj' => is_string($pj) && trim($pj) !== '' ? trim($pj) : 'semua',
+            'grup' => is_string($grup) && isset(self::GROUP_COLUMNS[$grup]) ? $grup : 'tanpa',
+            'bagian' => is_string($bagian) ? $bagian : null,
             'q' => trim((string) $request->query('q', '')),
             'urut' => in_array($urut, $sorts, true) ? $urut : 'lama',
             'view' => $view === 'papan' ? 'papan' : 'tabel',
@@ -374,6 +408,7 @@ class LeadController extends Controller
     {
         return Lead::query()
             ->where('stage', '!=', Lead::GRADUATED)
+            ->when($filters['pj'] !== 'semua', fn (Builder $query) => $this->constrainGroup($query, 'owner', $filters['pj']))
             ->when($filters['channel'] !== 'semua', fn ($query) => $query->where('channel', $filters['channel']))
             ->when(! $period->isOpen(), fn ($query) => $query->whereBetween('entered_at', [
                 $period->from->toDateString(), $period->to->toDateTimeString(),
@@ -388,6 +423,50 @@ class LeadController extends Controller
                     ->orWhere('source', 'like', $like)
                     ->orWhere('owner', 'like', $like));
             });
+    }
+
+    /** @param Builder<Lead> $query */
+    private function constrainGroup(Builder $query, string $column, string $key): void
+    {
+        if ($column === 'owner' && $key === 'tanpa') {
+            $query->where(fn (Builder $group) => $group->whereNull('owner')->orWhere('owner', ''));
+        } else {
+            $query->where($column, $key);
+        }
+    }
+
+    /**
+     * @param  Builder<Lead>  $query
+     * @return list<array{key: string, label: string, count: int, value: int}>
+     */
+    private function groupTotals(Builder $query, string $column): array
+    {
+        $field = $column === 'owner' ? "coalesce(owner, '')" : $column;
+        $order = array_flip(Pipeline::keys());
+
+        return $query->toBase()
+            ->selectRaw("$field as group_key, count(*) as total, sum(value) as amount")
+            ->groupByRaw($field)
+            ->get()
+            ->map(function (object $row) use ($column) {
+                $name = (string) $row->group_key;
+
+                return [
+                    'key' => $name === '' ? 'tanpa' : $name,
+                    'label' => match ($column) {
+                        'stage' => Pipeline::label($name),
+                        'channel' => Pipeline::channels()[$name] ?? $name,
+                        'owner' => $name === '' ? 'Tanpa PJ' : $name,
+                        default => $name,
+                    },
+                    'count' => (int) $row->total,
+                    'value' => (int) $row->amount,
+                ];
+            })
+            ->sortBy(fn (array $group) => $column === 'stage'
+                ? ($order[$group['key']] ?? PHP_INT_MAX)
+                : ($group['key'] === 'tanpa' ? 1 : 0).mb_strtolower($group['label']))
+            ->values()->all();
     }
 
     /**
@@ -416,7 +495,8 @@ class LeadController extends Controller
     private function page(Builder $query, array $filters): array
     {
         $page = $this->sorted($query, $filters['urut'])
-            ->paginate(self::PER_PAGE)
+            ->orderBy('id')
+            ->paginate($filters['grup'] === 'tanpa' ? self::PER_PAGE : self::PER_GROUP)
             ->withQueryString();
 
         return [
