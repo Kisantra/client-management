@@ -6,6 +6,7 @@ use App\Models\Content;
 use App\Models\ContentComment;
 use App\Models\User;
 use App\Notifications\ContentCommentAdded;
+use App\Support\RolePermissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -28,19 +29,21 @@ class ContentCommentController extends Controller
             'body.max' => 'Catatan terlalu panjang; pecah jadi beberapa poin.',
         ]);
 
-        $content->comments()->create([
+        $comment = $content->comments()->create([
             'author' => $request->user()->name,
             'body' => trim($validated['body']),
         ]);
 
         // Everyone but the writer hears the bell, live, through Reverb.
         Notification::send(
-            User::where('id', '!=', $request->user()->id)->get(),
+            User::where('is_active', true)->where('id', '!=', $request->user()->id)->get()
+                ->filter(fn (User $user) => (RolePermissions::forUser($user)['content'] ?? 'off') !== 'off'),
             new ContentCommentAdded(
                 $request->user()->name,
                 $content->id,
                 $content->title,
                 Str::limit(trim($validated['body']), 80),
+                $comment->id,
             ),
         );
 

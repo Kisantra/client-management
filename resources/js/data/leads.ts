@@ -35,7 +35,7 @@ export type Lead = {
     id: number;
     /** Full display name, entity included: "PT Sinar Rejeki". */
     company: string;
-    pic: string;
+    pic: string | null;
     /** The team member handling the lead. The PIC is the client's contact. */
     owner: string | null;
     stage: string;
@@ -61,9 +61,21 @@ export type Lead = {
     closedAt: string | null;
 };
 
+export function picAndService({
+    pic,
+    service,
+}: Pick<Lead, 'pic' | 'service'>): string {
+    return pic ? `${pic} · ${service}` : service;
+}
+
+export type ServiceChoices = Record<string, string[]>;
+
+export type OfficePrecision = 'street' | 'area' | null;
+
 /** A lead with everything the detail page shows. */
 export type LeadDetail = Lead & {
-    entity: string;
+    serviceChoices: ServiceChoices;
+    entity: string | null;
     /** The name without its entity prefix, for the edit form. */
     name: string;
     picRole: string | null;
@@ -73,6 +85,7 @@ export type LeadDetail = Lead & {
     address: string | null;
     city: string | null;
     office: { lat: number; lng: number } | null;
+    officePrecision: OfficePrecision;
     closedNote: string | null;
     /** The piece on the calendar it came from, when the source is one. */
     contentId: number | null;

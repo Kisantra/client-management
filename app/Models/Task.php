@@ -15,16 +15,17 @@ use Illuminate\Support\Carbon;
  * @property int|null $assigned_to
  * @property Carbon $due_on
  * @property string|null $due_time
+ * @property Carbon|null $started_at
  * @property Carbon|null $completed_at
  * @property-read User|null $assignee
  */
 class Task extends Model
 {
-    protected $fillable = ['title', 'created_by', 'assigned_to', 'due_on', 'due_time', 'completed_at'];
+    protected $fillable = ['title', 'created_by', 'assigned_to', 'due_on', 'due_time', 'started_at', 'completed_at'];
 
     protected function casts(): array
     {
-        return ['due_on' => 'date', 'completed_at' => 'datetime'];
+        return ['due_on' => 'date', 'started_at' => 'datetime', 'completed_at' => 'datetime'];
     }
 
     /** @return BelongsTo<User, $this> */

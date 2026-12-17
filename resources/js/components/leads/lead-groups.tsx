@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/select';
 import type { ChannelKey } from '@/data/dashboard';
 import { rupiah } from '@/data/leads';
+import type { Lead } from '@/data/leads';
 import { useInitials } from '@/hooks/use-initials';
 import { cn } from '@/lib/utils';
 
@@ -30,11 +31,20 @@ const options = {
 };
 
 export type GroupBy = keyof typeof options;
+export type LeadPage = {
+    data: Lead[];
+    from: number;
+    to: number;
+    total: number;
+    current: number;
+    last: number;
+};
 export type LeadGroup = {
     key: string;
     label: string;
     count: number;
     value: number;
+    rows: LeadPage;
 };
 
 export function GroupSelect({
@@ -108,95 +118,88 @@ function GroupMark({ by, group }: { by: GroupBy; group: LeadGroup }) {
 export function LeadGroups({
     by,
     groups,
-    selected,
-    onSelect,
     children,
 }: {
     by: GroupBy;
     groups: LeadGroup[];
-    selected: string | null;
-    onSelect: (key: string) => void;
-    children: ReactNode;
+    children: (group: LeadGroup) => ReactNode;
 }) {
-    const [collapsed, setCollapsed] = useState(false);
-
-    if (!groups.length) {
-        return children;
-    }
-
     return (
         <section
             aria-label={'Lead per ' + options[by][0].toLowerCase()}
             className="min-w-0 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-lift"
         >
-            {groups.map((group) => {
-                const open = !collapsed && selected === group.key;
-
-                return (
-                    <div key={group.key}>
-                        <h2>
-                            <button
-                                type="button"
-                                aria-expanded={open}
-                                onClick={() => {
-                                    setCollapsed(open);
-
-                                    if (group.key !== selected) {
-                                        onSelect(group.key);
-                                    }
-                                }}
-                                className={cn(
-                                    'grid w-full grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3.5 py-3 text-left text-sm transition-colors focus-visible:-outline-offset-2 sm:px-4 @min-[30rem]:grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] @min-[30rem]:gap-x-3',
-                                    open
-                                        ? 'bg-primary-soft/75'
-                                        : 'hover:bg-neutral-soft',
-                                )}
-                            >
-                                <ChevronRight
-                                    aria-hidden
-                                    className={cn(
-                                        'row-span-2 size-4 text-muted-foreground motion-safe:transition-transform @min-[30rem]:row-span-1',
-                                        open && 'rotate-90 text-primary-deep',
-                                    )}
-                                />
-                                <span className="row-span-2 flex @min-[30rem]:row-span-1">
-                                    <GroupMark by={by} group={group} />
-                                </span>
-                                <span
-                                    className="truncate font-bold"
-                                    title={group.label}
-                                >
-                                    {group.label}
-                                </span>
-                                <span
-                                    className="col-start-3 row-start-2 text-xs text-muted-foreground @min-[30rem]:col-start-auto @min-[30rem]:row-start-auto"
-                                    data-numeric
-                                >
-                                    {group.count} lead
-                                </span>
-                                <span
-                                    className="col-start-4 row-span-2 row-start-1 text-right text-xs font-bold text-primary-deep @min-[30rem]:col-start-auto @min-[30rem]:row-span-1 @min-[30rem]:row-start-auto @min-[30rem]:min-w-40 @min-[30rem]:text-[0.8438rem]"
-                                    data-numeric
-                                    title={rupiah.format(group.value)}
-                                >
-                                    <span className="sr-only">Estimasi </span>
-                                    <span className="hidden @min-[30rem]:inline">
-                                        {rupiah.format(group.value)}
-                                    </span>
-                                    <span className="@min-[30rem]:hidden">
-                                        <Money amount={group.value} />
-                                    </span>
-                                </span>
-                            </button>
-                        </h2>
-                        {open && (
-                            <div className="border-t border-border motion-safe:animate-in motion-safe:duration-200 motion-safe:fade-in">
-                                {children}
-                            </div>
-                        )}
-                    </div>
-                );
-            })}
+            {groups.map((group) => (
+                <GroupPanel key={group.key} by={by} group={group}>
+                    {children}
+                </GroupPanel>
+            ))}
         </section>
+    );
+}
+
+function GroupPanel({
+    by,
+    group,
+    children,
+}: {
+    by: GroupBy;
+    group: LeadGroup;
+    children: (group: LeadGroup) => ReactNode;
+}) {
+    const [open, setOpen] = useState(true);
+
+    return (
+        <div>
+            <h2>
+                <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpen((current) => !current)}
+                    className={cn(
+                        'grid w-full grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3.5 py-3 text-left text-sm transition-colors focus-visible:-outline-offset-2 sm:px-4 @min-[30rem]:grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] @min-[30rem]:gap-x-3',
+                        open ? 'bg-primary-soft/75' : 'hover:bg-neutral-soft',
+                    )}
+                >
+                    <ChevronRight
+                        aria-hidden
+                        className={cn(
+                            'row-span-2 size-4 text-muted-foreground motion-safe:transition-transform @min-[30rem]:row-span-1',
+                            open && 'rotate-90 text-primary-deep',
+                        )}
+                    />
+                    <span className="row-span-2 flex @min-[30rem]:row-span-1">
+                        <GroupMark by={by} group={group} />
+                    </span>
+                    <span className="truncate font-bold" title={group.label}>
+                        {group.label}
+                    </span>
+                    <span
+                        className="col-start-3 row-start-2 text-xs text-muted-foreground @min-[30rem]:col-start-auto @min-[30rem]:row-start-auto"
+                        data-numeric
+                    >
+                        {group.count} lead
+                    </span>
+                    <span
+                        className="col-start-4 row-span-2 row-start-1 text-right text-xs font-bold text-primary-deep @min-[30rem]:col-start-auto @min-[30rem]:row-span-1 @min-[30rem]:row-start-auto @min-[30rem]:min-w-40 @min-[30rem]:text-[0.8438rem]"
+                        data-numeric
+                        title={rupiah.format(group.value)}
+                    >
+                        <span className="sr-only">Estimasi </span>
+                        <span className="hidden @min-[30rem]:inline">
+                            {rupiah.format(group.value)}
+                        </span>
+                        <span className="@min-[30rem]:hidden">
+                            <Money amount={group.value} />
+                        </span>
+                    </span>
+                </button>
+            </h2>
+            {open && (
+                <div className="border-t border-border motion-safe:animate-in motion-safe:duration-200 motion-safe:fade-in">
+                    {children(group)}
+                </div>
+            )}
+        </div>
     );
 }

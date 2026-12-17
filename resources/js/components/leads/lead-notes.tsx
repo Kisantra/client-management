@@ -6,6 +6,7 @@ import { NoteComposer } from '@/components/leads/note-composer';
 import { longDate } from '@/data/leads';
 import type { LeadNote, NoteFile } from '@/data/leads';
 import { useInitials } from '@/hooks/use-initials';
+import { usePermissions } from '@/hooks/use-permissions';
 
 export function LeadNotes({
     leadId,
@@ -14,6 +15,7 @@ export function LeadNotes({
     leadId: number;
     notes: LeadNote[];
 }) {
+    const can = usePermissions();
     const initials = useInitials();
     const [preview, setPreview] = useState<NoteFile>();
     const gallery = notes
@@ -45,7 +47,7 @@ export function LeadNotes({
                     </button>
                 )}
             </header>
-            <NoteComposer leadId={leadId} />
+            {can('leads') && <NoteComposer leadId={leadId} />}
             {notes.length === 0 ? (
                 <p className="mt-5 text-center text-[0.8438rem] text-muted-foreground">
                     Belum ada catatan untuk lead ini.

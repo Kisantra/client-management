@@ -1,5 +1,6 @@
 import { usePage } from '@inertiajs/react';
 import {
+    Archive,
     Briefcase,
     CalendarDays,
     ChartNoAxesColumn,
@@ -24,6 +25,7 @@ import {
     SidebarFooter,
     SidebarHeader,
 } from '@/components/ui/sidebar';
+import { usePermissions } from '@/hooks/use-permissions';
 import {
     activity,
     clients,
@@ -41,6 +43,7 @@ import {
     ideas as contentIdeas,
     news as contentNews,
 } from '@/routes/content';
+import { archive as leadArchive } from '@/routes/leads';
 import {
     settings as letterSettings,
     templates as letterTemplates,
@@ -48,12 +51,6 @@ import {
 import type { NavGroup, SharedProps } from '@/types';
 
 /**
- * The rail in three groups, one per kind of work: the pipeline of leads,
- * clients and their letters; the content that feeds it, in the order a piece
- * runs (a story comes in, becomes an idea, goes on the calendar, is
- * measured); and the team's own records. The pipeline comes first because it
- * is where the team spends the day. Where a page sits says what it is for.
- *
  * Personal settings are not here. They belong to the person, not the work,
  * and live in the account menu at the foot of the rail.
  *
@@ -65,24 +62,33 @@ function buildNav(counts: SharedProps['counts']): NavGroup[] {
         {
             items: [
                 { title: 'Dashboard', href: dashboard(), icon: LayoutGrid },
+                {
+                    module: 'tasks',
+                    title: 'Tugas',
+                    href: tasks(),
+                    icon: ListChecks,
+                },
             ],
         },
         {
             label: 'Pipeline',
             items: [
                 {
+                    module: 'leads',
                     title: 'Leads',
                     href: leads(),
                     icon: Users,
                     badge: counts?.leads ?? 0,
                 },
                 {
+                    module: 'leads',
                     title: 'Client',
                     href: clients(),
                     icon: Briefcase,
                     badge: counts?.clients ?? 0,
                 },
                 {
+                    module: 'letters',
                     title: 'Surat',
                     href: letters(),
                     icon: Mail,
@@ -100,24 +106,34 @@ function buildNav(counts: SharedProps['counts']): NavGroup[] {
                         },
                     ],
                 },
+                {
+                    module: 'leads',
+                    title: 'Arsip Leads',
+                    href: leadArchive(),
+                    icon: Archive,
+                    badge: counts?.archivedLeads ?? 0,
+                },
             ],
         },
         {
             label: 'Konten',
             items: [
                 {
+                    module: 'content',
                     title: 'Berita Terbaru',
                     href: contentNews(),
                     icon: Newspaper,
                     section: '/content/berita',
                 },
                 {
+                    module: 'content',
                     title: 'Brief Harian',
                     href: contentBrief(),
                     icon: ScrollText,
                     section: '/content/brief',
                 },
                 {
+                    module: 'content',
                     title: 'Ide Konten',
                     href: contentIdeas(),
                     icon: Lightbulb,
@@ -125,16 +141,29 @@ function buildNav(counts: SharedProps['counts']): NavGroup[] {
                     badge: counts?.ideas ?? 0,
                 },
                 {
+                    module: 'content',
                     title: 'Kalender',
                     href: content(),
                     icon: CalendarDays,
                     // Still in production: everything not yet live.
                     badge: counts?.content ?? 0,
                 },
+            ],
+        },
+        {
+            label: 'Laporan',
+            items: [
                 {
-                    title: 'Performa',
+                    module: 'performance',
+                    title: 'Performa Konten',
                     href: performance(),
                     icon: ChartNoAxesColumn,
+                },
+                {
+                    module: 'reports',
+                    title: 'Laporan Berkala',
+                    href: report(),
+                    icon: FileText,
                 },
             ],
         },
@@ -142,21 +171,13 @@ function buildNav(counts: SharedProps['counts']): NavGroup[] {
             label: 'Tim',
             items: [
                 {
-                    title: 'Tugas',
-                    href: tasks(),
-                    icon: ListChecks,
-                },
-                {
-                    title: 'Laporan',
-                    href: report(),
-                    icon: FileText,
-                },
-                {
+                    module: 'activity',
                     title: 'Aktivitas',
                     href: activity(),
                     icon: History,
                 },
                 {
+                    module: 'team',
                     title: 'Anggota',
                     href: team(),
                     icon: UsersRound,
@@ -168,8 +189,20 @@ function buildNav(counts: SharedProps['counts']): NavGroup[] {
 }
 
 export function AppSidebar() {
+    const can = usePermissions();
     const { counts } = usePage<SharedProps>().props;
-    const navGroups = buildNav(counts);
+    const navGroups = buildNav(counts)
+        .map((group) => ({
+            ...group,
+            items: group.items
+                .filter((item) => !item.module || can(item.module, 'view'))
+                .map((item) =>
+                    item.module === 'letters' && !can('letters')
+                        ? { ...item, children: undefined }
+                        : item,
+                ),
+        }))
+        .filter((group) => group.items.length);
 
     return (
         <>
@@ -185,13 +218,13 @@ export function AppSidebar() {
                     <AppSwitcher />
                 </SidebarHeader>
 
-                <SidebarContent className="gap-5 pt-2">
+                <SidebarContent className="overflow-x-hidden overscroll-contain group-data-[collapsible=icon]:overflow-y-auto">
                     <NavMain groups={navGroups} />
                 </SidebarContent>
 
                 {/* The install guide sits just above the account: a place
                     about this device rather than about the work. */}
-                <SidebarFooter className="gap-1 border-t border-sidebar-border pt-2">
+                <SidebarFooter className="gap-1 border-t border-sidebar-border pt-2 md:gap-0 md:[@media(min-height:56rem)]:gap-1">
                     <InstallGuideRow />
                     <NavUser />
                 </SidebarFooter>

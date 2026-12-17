@@ -10,11 +10,13 @@ use App\Http\Controllers\ContentIdeaController;
 use App\Http\Controllers\ContentStatusController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\InstallController;
+use App\Http\Controllers\LeadArchiveController;
 use App\Http\Controllers\LeadAttachmentController;
 use App\Http\Controllers\LeadClosureController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\LeadFollowUpController;
 use App\Http\Controllers\LeadHandoffController;
+use App\Http\Controllers\LeadLocationController;
 use App\Http\Controllers\LeadNoteController;
 use App\Http\Controllers\LeadStageController;
 use App\Http\Controllers\LetterCancelController;
@@ -33,9 +35,11 @@ use App\Http\Controllers\PerformanceController;
 use App\Http\Controllers\PerformanceReportController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\RequestedDocumentTypeController;
+use App\Http\Controllers\RolePermissionController;
 use App\Http\Controllers\SocialVideoController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TeamController;
+use App\Http\Middleware\AuthorizeCrmAction;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -50,15 +54,18 @@ Route::get('manifest.webmanifest', ManifestController::class)->name('manifest');
 Route::get('/', fn () => redirect()->route(Auth::check() ? 'dashboard' : 'login'))
     ->name('home');
 
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware(['auth', 'verified', AuthorizeCrmAction::class])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
     /* The app's address as a QR code, for the install guide on a laptop. */
     Route::get('pasang/qr.svg', InstallController::class)->name('install.qr');
 
     Route::get('leads', [LeadController::class, 'index'])->name('leads');
+    Route::get('leads/arsip', LeadArchiveController::class)->name('leads.archive');
     Route::post('leads', [LeadController::class, 'store'])->name('leads.store');
     Route::get('leads/create', [LeadController::class, 'create'])->name('leads.create');
+    Route::post('leads/lokasi', LeadLocationController::class)
+        ->middleware('throttle:20,1')->name('leads.locate');
 
     Route::prefix('leads/{lead}')->whereNumber('lead')->group(function () {
         Route::get('/', [LeadController::class, 'show'])->name('leads.show');
@@ -130,6 +137,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('content.comments.destroy');
         Route::post('field', [ContentFieldController::class, 'store'])->name('content.field.store');
     });
+    Route::get('notifications', [NotificationController::class, 'feed'])->name('notifications.feed');
+    Route::post('notifications/komentar/{content}/baca', [NotificationController::class, 'readComments'])
+        ->whereNumber('content')->name('notifications.read-comments');
     Route::post('notifications/baca-semua', [NotificationController::class, 'readAll'])
         ->name('notifications.read-all');
     Route::post('notifications/{id}/baca', [NotificationController::class, 'read'])
@@ -229,17 +239,23 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::get('team', [TeamController::class, 'index'])->name('team');
-    Route::post('team', [TeamController::class, 'store'])->name('team.store');
-    Route::patch('team/{user}', [TeamController::class, 'update'])
-        ->whereNumber('user')
-        ->name('team.update');
-    Route::delete('team/{user}', [TeamController::class, 'destroy'])
-        ->whereNumber('user')
-        ->name('team.destroy');
-    /* A PJ without an account has no id to address, so the name travels in
-       the request body instead. */
-    Route::patch('team/pj', [TeamController::class, 'renameName'])->name('team.pj.update');
-    Route::delete('team/pj', [TeamController::class, 'destroyName'])->name('team.pj.destroy');
+    Route::patch('team/permissions/{role}', [RolePermissionController::class, 'update'])
+        ->whereIn('role', ['direktur', 'manager', 'none'])->name('team.permissions.update');
+    Route::prefix('team')->group(function () {
+        Route::patch('{user}/status', [TeamController::class, 'status'])
+            ->whereNumber('user')->name('team.status');
+        Route::post('/', [TeamController::class, 'store'])->name('team.store');
+        Route::patch('{user}', [TeamController::class, 'update'])
+            ->whereNumber('user')
+            ->name('team.update');
+        Route::delete('{user}', [TeamController::class, 'destroy'])
+            ->whereNumber('user')
+            ->name('team.destroy');
+        /* A PJ without an account has no id to address, so the name travels in
+           the request body instead. */
+        Route::patch('pj', [TeamController::class, 'renameName'])->name('team.pj.update');
+        Route::delete('pj', [TeamController::class, 'destroyName'])->name('team.pj.destroy');
+    });
 });
 
 require __DIR__.'/settings.php';

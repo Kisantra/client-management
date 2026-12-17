@@ -7,7 +7,9 @@ import {
     PopoverContent,
     PopoverTrigger,
 } from '@/components/ui/popover';
+import { picAndService } from '@/data/leads';
 import type { LeadOption } from '@/data/letters';
+import { usePermissions } from '@/hooks/use-permissions';
 import { useStageLabels } from '@/hooks/use-pipeline';
 import { cn } from '@/lib/utils';
 import { create as leadsCreate } from '@/routes/leads';
@@ -30,6 +32,7 @@ export function LeadPicker({
     value: number | null;
     onChange: (id: number) => void;
 }) {
+    const can = usePermissions();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const labels = useStageLabels();
@@ -41,7 +44,7 @@ export function LeadPicker({
             ? leads.filter(
                   (lead) =>
                       lead.name.toLowerCase().includes(needle) ||
-                      lead.pic.toLowerCase().includes(needle),
+                      lead.pic?.toLowerCase().includes(needle),
               )
             : leads
     ).slice(0, 60);
@@ -68,9 +71,11 @@ export function LeadPicker({
                             <span className="truncate font-bold">
                                 {picked.name}
                             </span>
-                            <span className="truncate text-xs text-muted-foreground">
-                                {picked.pic}
-                            </span>
+                            {picked.pic && (
+                                <span className="truncate text-xs text-muted-foreground">
+                                    {picked.pic}
+                                </span>
+                            )}
                         </span>
                     ) : (
                         <span className="text-muted-foreground">
@@ -143,7 +148,7 @@ export function LeadPicker({
                                                 {lead.name}
                                             </span>
                                             <span className="block truncate text-xs text-muted-foreground">
-                                                {lead.pic} · {lead.service} ·{' '}
+                                                {picAndService(lead)} ·{' '}
                                                 {labels[lead.stage] ??
                                                     lead.stage}
                                             </span>
@@ -163,24 +168,26 @@ export function LeadPicker({
                 </ul>
                 {/* Not on the books yet: the lead form, which comes back
                     here with the new client already chosen. */}
-                <div className="border-t border-border p-1">
-                    <Link
-                        href={leadsCreate({ query: { lanjut: 'surat' } })}
-                        className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-bold text-primary-deep transition-colors hover:bg-primary-soft"
-                    >
-                        <Plus
-                            className="size-4 shrink-0"
-                            strokeWidth={2.5}
-                            aria-hidden
-                        />
-                        Tambah client baru
-                        {needle ? (
-                            <span className="truncate font-normal text-muted-foreground">
-                                · &quot;{query.trim()}&quot;
-                            </span>
-                        ) : null}
-                    </Link>
-                </div>
+                {can('leads') && (
+                    <div className="border-t border-border p-1">
+                        <Link
+                            href={leadsCreate({ query: { lanjut: 'surat' } })}
+                            className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-bold text-primary-deep transition-colors hover:bg-primary-soft"
+                        >
+                            <Plus
+                                className="size-4 shrink-0"
+                                strokeWidth={2.5}
+                                aria-hidden
+                            />
+                            Tambah client baru
+                            {needle ? (
+                                <span className="truncate font-normal text-muted-foreground">
+                                    · &quot;{query.trim()}&quot;
+                                </span>
+                            ) : null}
+                        </Link>
+                    </div>
+                )}
             </PopoverContent>
         </Popover>
     );

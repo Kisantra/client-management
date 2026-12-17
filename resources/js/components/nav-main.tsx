@@ -1,14 +1,20 @@
 import { Link } from '@inertiajs/react';
-import { ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import {
     Collapsible,
     CollapsibleContent,
     CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
     SidebarGroup,
-    SidebarGroupLabel,
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
@@ -22,9 +28,8 @@ import { cn, toUrl } from '@/lib/utils';
 import type { NavGroup, NavItem } from '@/types';
 
 const ROW =
-    'h-9 text-[0.8438rem] font-medium data-[active=false]:hover:bg-neutral-soft data-[active=false]:hover:text-foreground data-[active=false]:active:bg-neutral-soft data-[active=true]:font-bold';
+    'h-11 gap-2.5 px-2.5 text-[0.8438rem] font-medium data-[active=false]:hover:bg-neutral-soft data-[active=false]:hover:text-foreground data-[active=false]:active:bg-neutral-soft data-[active=true]:font-bold md:h-8 md:[@media(min-height:56rem)]:h-9';
 
-/** The path an item stands for: its own section, or where it links. */
 function pathOf(item: NavItem): string {
     const url = toUrl(item.section ?? item.href);
     const path = url.startsWith('http')
@@ -34,24 +39,21 @@ function pathOf(item: NavItem): string {
     return path.length > 1 ? path.replace(/\/$/, '') : path;
 }
 
-/**
- * The rail's navigation.
- *
- * Teal in here means one thing and only one thing: this is the page you are
- * on. So exactly one row is lit. Every place owns its path and everything
- * under it, and when several own the current page the deepest one wins:
- * Kalender owns /content and every piece in it, but on /content/berita it is
- * Berita Terbaru that is lit, not both. Where a sub-nav and its shelf stand
- * for the same path, the sub-nav's row wins, because that is the one the
- * reader can see.
- *
- * Hover is the quiet neutral instead of teal, because a rail where the row
- * under the pointer looks like the row you are standing on cannot answer the
- * only question it exists to answer.
- */
+function contains(item: NavItem, current: NavItem | null) {
+    return (
+        current !== null &&
+        (item === current || !!item.children?.includes(current))
+    );
+}
+
 export function NavMain({ groups = [] }: { groups: NavGroup[] }) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
+    const { state, isMobile, setOpenMobile } = useSidebar();
+    const iconsOnly = state === 'collapsed' && !isMobile;
+    const close = isMobile ? () => setOpenMobile(false) : undefined;
+    const nav = useRef<HTMLElement>(null);
 
+    // The deepest match wins. For a shared URL, prefer the child over its parent.
     let here: NavItem | null = null;
     let depth = -1;
 
@@ -66,123 +68,249 @@ export function NavMain({ groups = [] }: { groups: NavGroup[] }) {
         }
     }
 
+    const currentTitle = here?.title;
+
+    useEffect(() => {
+        // Keep deep links in reach when the menu is taller than the screen.
+        const current = nav.current?.querySelector('[data-active="true"]');
+        current?.scrollIntoView({ block: 'nearest' });
+    }, [currentTitle, iconsOnly]);
+
     return (
-        <>
-            {groups.map((group, index) => (
-                <SidebarGroup
-                    key={group.label ?? `group-${index}`}
-                    className="px-2 py-0"
+        <nav
+            ref={nav}
+            aria-label="Navigasi utama"
+            className="flex flex-col gap-3 py-3 md:gap-2 md:py-1 md:[@media(min-height:56rem)]:gap-3 md:[@media(min-height:56rem)]:py-2"
+        >
+            {groups.map((group) => (
+                <Section
+                    key={group.label ?? 'utama'}
+                    group={group}
+                    here={here}
+                    iconsOnly={iconsOnly}
                 >
-                    {/* A heading, not a banner. Uppercase with wide
-                        tracking made every group announce itself as loudly as
-                        the items under it; at this weight it names the group
-                        and gets out of the way. */}
-                    {group.label ? (
-                        <SidebarGroupLabel className="h-5 px-2 text-xs font-semibold text-muted-foreground">
-                            {group.label}
-                        </SidebarGroupLabel>
-                    ) : null}
-                    <SidebarMenu className="gap-0.5">
+                    <SidebarMenu className="gap-0.5 md:gap-0 md:[@media(min-height:56rem)]:gap-0.5">
                         {group.items.map((item) =>
                             item.children?.length ? (
                                 <Shelf
                                     key={item.title}
                                     item={item}
                                     here={here}
+                                    iconsOnly={iconsOnly}
+                                    close={close}
                                 />
                             ) : (
                                 <SidebarMenuItem key={item.title}>
                                     <SidebarMenuButton
                                         asChild
                                         isActive={here === item}
-                                        tooltip={{ children: item.title }}
+                                        tooltip={item.title}
                                         className={ROW}
                                     >
-                                        <Link href={item.href} prefetch>
+                                        <Link
+                                            href={item.href}
+                                            prefetch
+                                            onSuccess={close}
+                                            aria-current={
+                                                here === item
+                                                    ? 'page'
+                                                    : undefined
+                                            }
+                                            aria-label={
+                                                iconsOnly
+                                                    ? item.title
+                                                    : undefined
+                                            }
+                                        >
                                             {item.icon && (
                                                 <item.icon strokeWidth={1.75} />
                                             )}
-                                            <span>{item.title}</span>
-                                            <Count
-                                                value={item.badge}
-                                                active={here === item}
-                                                className="ml-auto"
-                                            />
+                                            {!iconsOnly && (
+                                                <>
+                                                    <span className="min-w-0 truncate">
+                                                        {item.title}
+                                                    </span>
+                                                    <Count
+                                                        value={item.badge}
+                                                        active={here === item}
+                                                    />
+                                                </>
+                                            )}
                                         </Link>
                                     </SidebarMenuButton>
                                 </SidebarMenuItem>
                             ),
                         )}
                     </SidebarMenu>
-                </SidebarGroup>
+                </Section>
             ))}
-        </>
+        </nav>
     );
 }
 
-/**
- * An item with a sub-nav: a shelf rather than a page. Its row folds the
- * places inside it open and shut, and opens itself when you are standing in
- * one of them.
- *
- * Open, the place you are on is lit inside it and the shelf only carries the
- * weight of a parent. Shut, or with the rail down to icons, nothing inside is
- * visible, so the shelf takes the teal for them.
- */
-function Shelf({ item, here }: { item: NavItem; here: NavItem | null }) {
-    const holds =
-        here !== null && (here === item || !!item.children?.includes(here));
-    const [open, setOpen] = useState(holds);
-    const { state, isMobile } = useSidebar();
-    const iconsOnly = state === 'collapsed' && !isMobile;
-    const showsCount = (item.badge ?? 0) > 0;
+type NavState = { here: NavItem | null; iconsOnly: boolean };
+
+function Section({
+    group,
+    here,
+    iconsOnly,
+    children,
+}: NavState & { group: NavGroup; children: React.ReactNode }) {
+    // A newly reached page (e.g. via search) reveals itself even in a folded section.
+    const active = group.items.some((item) => contains(item, here))
+        ? here?.title
+        : undefined;
+    const [foldedAt, setFoldedAt] = useState<string | null>(null);
+    const open =
+        iconsOnly ||
+        foldedAt === null ||
+        (active !== undefined && active !== foldedAt);
+
+    if (!group.label) {
+        return <SidebarGroup className="px-2 py-0">{children}</SidebarGroup>;
+    }
 
     return (
         <Collapsible
             asChild
             open={open}
-            onOpenChange={setOpen}
-            className="group/collapsible"
+            onOpenChange={(next) => setFoldedAt(next ? null : (active ?? ''))}
         >
+            <SidebarGroup className="px-2 py-0">
+                {iconsOnly ? (
+                    <span
+                        className="mx-1 mb-2 h-px bg-sidebar-border"
+                        aria-hidden
+                    />
+                ) : (
+                    <CollapsibleTrigger
+                        className={cn(
+                            'group/section flex h-10 w-full items-center gap-2 rounded-sm px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground md:h-6 md:[@media(min-height:56rem)]:h-7',
+                            !open &&
+                                active &&
+                                'bg-sidebar-accent text-sidebar-accent-foreground',
+                        )}
+                    >
+                        {group.label}
+                        <span
+                            aria-hidden
+                            className="h-px flex-1 bg-sidebar-border"
+                        />
+                        {!open && active && (
+                            <span className="min-w-0 truncate font-bold">
+                                {active}
+                            </span>
+                        )}
+                        <ChevronDown
+                            aria-hidden
+                            className="size-3.5 shrink-0 transition-transform group-data-[state=closed]/section:-rotate-90 motion-reduce:transition-none"
+                        />
+                    </CollapsibleTrigger>
+                )}
+                <CollapsibleContent className="nav-disclosure">
+                    {children}
+                </CollapsibleContent>
+            </SidebarGroup>
+        </Collapsible>
+    );
+}
+
+function Shelf({
+    item,
+    here,
+    iconsOnly,
+    close,
+}: NavState & { item: NavItem; close?: () => void }) {
+    const holds = contains(item, here);
+    const [expanded, setExpanded] = useState(holds);
+
+    // A collapsed rail has no room for indented links. Open them beside the icon.
+    if (iconsOnly) {
+        return (
+            <SidebarMenuItem>
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <SidebarMenuButton
+                            isActive={holds}
+                            className={ROW}
+                            aria-label={item.title}
+                            tooltip={item.title}
+                        >
+                            {item.icon && <item.icon strokeWidth={1.75} />}
+                        </SidebarMenuButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                        side="right"
+                        align="start"
+                        sideOffset={8}
+                        className="w-48"
+                    >
+                        <DropdownMenuLabel className="text-xs text-muted-foreground">
+                            {item.title}
+                        </DropdownMenuLabel>
+                        {item.children?.map((child) => (
+                            <DropdownMenuItem key={child.title} asChild>
+                                <Link
+                                    href={child.href}
+                                    prefetch
+                                    aria-current={
+                                        here === child ? 'page' : undefined
+                                    }
+                                    className="aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-bold aria-[current=page]:text-sidebar-accent-foreground"
+                                >
+                                    {child.title}
+                                </Link>
+                            </DropdownMenuItem>
+                        ))}
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            </SidebarMenuItem>
+        );
+    }
+
+    return (
+        <Collapsible asChild open={expanded} onOpenChange={setExpanded}>
             <SidebarMenuItem>
                 <CollapsibleTrigger asChild>
                     <SidebarMenuButton
-                        isActive={holds && (!open || iconsOnly)}
-                        tooltip={{ children: item.title }}
+                        isActive={holds && !expanded}
                         className={cn(ROW, holds && 'font-bold')}
                     >
                         {item.icon && <item.icon strokeWidth={1.75} />}
-                        <span>{item.title}</span>
-                        <Count
-                            value={item.badge}
-                            active={holds && !open}
-                            className="ml-auto"
-                        />
+                        <span className="min-w-0 truncate">{item.title}</span>
                         <ChevronRight
                             className={cn(
-                                'size-4 shrink-0 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90',
-                                !showsCount && 'ml-auto',
+                                'shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none',
+                                expanded && 'rotate-90',
                             )}
-                            strokeWidth={2}
                             aria-hidden
                         />
+                        <Count value={item.badge} active={holds && !expanded} />
                     </SidebarMenuButton>
                 </CollapsibleTrigger>
-                <CollapsibleContent>
-                    <SidebarMenuSub>
+                <CollapsibleContent className="nav-disclosure">
+                    <SidebarMenuSub className="mr-0 ml-4.5 gap-0.5 pr-0">
                         {item.children?.map((child) => (
                             <SidebarMenuSubItem key={child.title}>
                                 <SidebarMenuSubButton
                                     asChild
                                     isActive={here === child}
-                                    className="h-8 text-[0.8438rem] font-medium data-[active=false]:hover:bg-neutral-soft data-[active=false]:hover:text-foreground data-[active=true]:font-bold"
+                                    className="h-10 text-[0.8438rem] font-medium data-[active=false]:hover:bg-neutral-soft data-[active=false]:hover:text-foreground data-[active=true]:font-bold md:h-8"
                                 >
-                                    <Link href={child.href} prefetch>
-                                        <span>{child.title}</span>
+                                    <Link
+                                        href={child.href}
+                                        prefetch
+                                        onSuccess={close}
+                                        aria-current={
+                                            here === child ? 'page' : undefined
+                                        }
+                                    >
+                                        <span className="min-w-0 truncate">
+                                            {child.title}
+                                        </span>
                                         <Count
                                             value={child.badge}
                                             active={here === child}
-                                            className="ml-auto"
                                         />
                                     </Link>
                                 </SidebarMenuSubButton>
@@ -195,22 +323,7 @@ function Shelf({ item, here }: { item: NavItem; here: NavItem | null }) {
     );
 }
 
-/**
- * A size, not an alarm. Every one of these counts says how much of something
- * there is. Plain numerals on a shared right edge; the current row's take its
- * ink, so the count is never louder than the row it belongs to. A zero is
- * left off: on a rail of a dozen rows it was three more figures saying
- * nothing.
- */
-function Count({
-    value,
-    active,
-    className,
-}: {
-    value: number | undefined;
-    active: boolean;
-    className?: string;
-}) {
+function Count({ value, active }: { value?: number; active: boolean }) {
     if (!value) {
         return null;
     }
@@ -218,13 +331,12 @@ function Count({
     return (
         <span
             className={cn(
-                'text-xs font-semibold group-data-[collapsible=icon]:hidden',
+                'ml-auto shrink-0 text-xs font-semibold tabular-nums',
                 active ? 'text-current' : 'text-muted-foreground',
-                className,
             )}
             data-numeric
         >
-            {value}
+            {value.toLocaleString('id-ID')}
         </span>
     );
 }

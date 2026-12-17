@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Content;
 use App\Support\ContentPlan;
+use App\Support\Team;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -11,7 +12,7 @@ use Illuminate\Validation\Rule;
 /**
  * Setting one field on a piece of content.
  *
- * Two callers, one door. The board sets a single-valued field by dropping a
+ * The board sets a single-valued field by dropping a
  * card in another column — the same edit the form makes, reached by moving the
  * card instead of opening it. The panel sets any of them from the record's own
  * line, so correcting one hour no longer costs opening a form over nine fields
@@ -45,12 +46,21 @@ class ContentFieldController extends Controller
         $field = (string) $request->input('field');
 
         $validated = $request->validate(
-            ['field' => ['required', Rule::in(array_keys(self::LABELS))]] + $this->rulesFor($field),
+            ['field' => ['required', Rule::in(array_keys(self::LABELS))]] + $this->rulesFor($field, $content),
             $this->messagesFor($field),
         );
 
         if ($field === 'link') {
             return $this->link($content, $validated['value']);
+        }
+
+        // A calendar drop (including Undo) moves only the planned date. Never
+        // replay the time from the browser over a teammate's newer edit.
+        if ($field === 'schedule' && isset($validated['value']['from'])) {
+            $content->update(['scheduled_for' => $validated['value']['date']]);
+
+            // The calendar confirms the change with its own Undo action.
+            return back();
         }
 
         $columns = $this->columnsFor($field, $validated['value'] ?? null);
@@ -85,12 +95,12 @@ class ContentFieldController extends Controller
      *
      * @return array<string, array<int, mixed>>
      */
-    private function rulesFor(string $field): array
+    private function rulesFor(string $field, Content $content): array
     {
         return match ($field) {
             'pillar' => ['value' => ['nullable', Rule::in(array_keys(ContentPlan::pillars()))]],
             'type' => ['value' => ['required', Rule::in(array_keys(ContentPlan::types()))]],
-            'owner' => ['value' => ['nullable', 'string', 'max:80']],
+            'owner' => ['value' => ['nullable', 'string', 'max:80', Team::availableOwner($content->owner)]],
             'channels' => [
                 'value' => ['required', 'array', 'min:1'],
                 'value.*' => [Rule::in(ContentPlan::channelKeys())],
@@ -101,6 +111,7 @@ class ContentFieldController extends Controller
                single decision. */
             'schedule' => [
                 'value.date' => ['required', 'date'],
+                'value.from' => ['sometimes', 'required', Rule::in([$content->scheduled_for->toDateString()])],
                 'value.time' => ['nullable', 'date_format:H:i'],
             ],
             'reference_url' => ['value' => ['nullable', 'url', 'max:2048']],
@@ -130,6 +141,7 @@ class ContentFieldController extends Controller
             'schedule' => [
                 'value.date.required' => 'Tentukan tanggal tayangnya.',
                 'value.date.date' => 'Tanggal tayangnya tidak terbaca.',
+                'value.from.in' => 'Jadwal sudah berubah. Periksa tanggal terbaru sebelum memindahkannya lagi.',
                 'value.time.date_format' => 'Jam tayang harus dalam format 24 jam, misalnya 09:00.',
             ],
             'reference_url' => ['value.url' => 'Referensi harus berupa alamat lengkap, diawali https://.'],

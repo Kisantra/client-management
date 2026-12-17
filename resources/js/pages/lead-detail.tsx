@@ -49,16 +49,17 @@ import type {
     StageStep,
 } from '@/data/leads';
 import type { LetterRow } from '@/data/letters';
+import { usePermissions } from '@/hooks/use-permissions';
 import {
     usePipeline,
     useStageLabels,
     useStageRequirement,
 } from '@/hooks/use-pipeline';
+import { reopenLead } from '@/lib/lead-refresh';
 import { cn } from '@/lib/utils';
 import { clients, leads } from '@/routes';
 import { show as contentShow } from '@/routes/content';
-import { edit as leadEdit } from '@/routes/leads';
-import { destroy as reopenLead } from '@/routes/leads/closure';
+import { archive as leadArchive, edit as leadEdit } from '@/routes/leads';
 import { update as updateFollowUp } from '@/routes/leads/follow-ups';
 import { create as letterCreate, show as letterShow } from '@/routes/letters';
 
@@ -81,12 +82,14 @@ export default function LeadDetailPage({
     followUps,
     letters,
 }: Props) {
+    const can = usePermissions();
     const [pendingStage, setPendingStage] = useState<string | null>(null);
     const [followUpOpen, setFollowUpOpen] = useState(false);
     const [closeOpen, setCloseOpen] = useState(false);
     const [reopening, setReopening] = useState(false);
 
     const labels = useStageLabels();
+    const services = Object.entries(lead.serviceChoices);
     const { handoff: handsOver } = usePipeline();
 
     const closed = lead.status !== 'aktif';
@@ -98,12 +101,10 @@ export default function LeadDetailPage({
         ? undefined
         : followUps.find((item) => !item.done);
 
-    const reopen = () =>
-        router.delete(reopenLead(lead.id).url, {
-            preserveScroll: true,
-            onStart: () => setReopening(true),
-            onFinish: () => setReopening(false),
-        });
+    const reopen = () => {
+        setReopening(true);
+        reopenLead(lead.id, () => setReopening(false));
+    };
 
     return (
         <>
@@ -113,7 +114,13 @@ export default function LeadDetailPage({
                 <div className="flex flex-wrap items-end justify-between gap-4">
                     <div className="min-w-0">
                         <Link
-                            href={isClient ? clients() : leads()}
+                            href={
+                                closed
+                                    ? leadArchive()
+                                    : isClient
+                                      ? clients()
+                                      : leads()
+                            }
                             className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground transition-colors hover:text-primary-deep"
                         >
                             <ArrowLeft
@@ -121,7 +128,12 @@ export default function LeadDetailPage({
                                 strokeWidth={2.5}
                                 aria-hidden
                             />
-                            Kembali ke {isClient ? 'Client' : 'Leads'}
+                            Kembali ke{' '}
+                            {closed
+                                ? 'Arsip Leads'
+                                : isClient
+                                  ? 'Client'
+                                  : 'Leads'}
                         </Link>
 
                         <h1 className="mt-2 text-2xl font-extrabold tracking-[-0.03em] break-words sm:text-[1.5625rem]">
@@ -149,7 +161,11 @@ export default function LeadDetailPage({
                                     Tidak lanjut
                                 </span>
                             ) : null}
-                            <span>{lead.service}</span>
+                            <span className="wrap-anywhere">
+                                {services.length
+                                    ? services.map(([main]) => main).join(' · ')
+                                    : lead.service}
+                            </span>
                             <span aria-hidden>·</span>
                             <span
                                 className="font-bold text-foreground"
@@ -162,50 +178,52 @@ export default function LeadDetailPage({
 
                     {/* On a phone the actions share the row's full width, so
                         each is a thumb-sized target instead of a short pill. */}
-                    <div className="flex w-full flex-wrap gap-2.5 sm:w-auto">
-                        {closed ? (
-                            <Button
-                                size="lg"
-                                className="flex-1 shadow-teal sm:flex-none"
-                                onClick={reopen}
-                                disabled={reopening}
-                            >
-                                <RotateCcw strokeWidth={2} aria-hidden />
-                                {reopening ? 'Membuka…' : 'Buka lagi'}
-                            </Button>
-                        ) : (
-                            <>
-                                <StageMenu
-                                    current={lead.stage}
-                                    onPick={(next) => setPendingStage(next)}
-                                    onClose={() => setCloseOpen(true)}
-                                />
+                    {can('leads') && (
+                        <div className="flex w-full flex-wrap gap-2.5 sm:w-auto">
+                            {closed ? (
                                 <Button
                                     size="lg"
-                                    variant="outline"
-                                    className="flex-1 sm:flex-none"
-                                    onClick={() => setFollowUpOpen(true)}
+                                    className="flex-1 shadow-teal sm:flex-none"
+                                    onClick={reopen}
+                                    disabled={reopening}
                                 >
-                                    <CalendarClock
-                                        strokeWidth={2}
-                                        aria-hidden
-                                    />
-                                    Follow-up
+                                    <RotateCcw strokeWidth={2} aria-hidden />
+                                    {reopening ? 'Membuka…' : 'Buka lagi'}
                                 </Button>
-                            </>
-                        )}
-                        <Button
-                            size="lg"
-                            variant="outline"
-                            className="flex-1 sm:flex-none"
-                            asChild
-                        >
-                            <Link href={leadEdit(lead.id)}>
-                                <Pencil strokeWidth={2} aria-hidden />
-                                Ubah
-                            </Link>
-                        </Button>
-                    </div>
+                            ) : (
+                                <>
+                                    <StageMenu
+                                        current={lead.stage}
+                                        onPick={(next) => setPendingStage(next)}
+                                        onClose={() => setCloseOpen(true)}
+                                    />
+                                    <Button
+                                        size="lg"
+                                        variant="outline"
+                                        className="flex-1 sm:flex-none"
+                                        onClick={() => setFollowUpOpen(true)}
+                                    >
+                                        <CalendarClock
+                                            strokeWidth={2}
+                                            aria-hidden
+                                        />
+                                        Follow-up
+                                    </Button>
+                                </>
+                            )}
+                            <Button
+                                size="lg"
+                                variant="outline"
+                                className="flex-1 sm:flex-none"
+                                asChild
+                            >
+                                <Link href={leadEdit(lead.id)}>
+                                    <Pencil strokeWidth={2} aria-hidden />
+                                    Ubah
+                                </Link>
+                            </Button>
+                        </div>
+                    )}
                 </div>
 
                 <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr] xl:items-start">
@@ -239,18 +257,20 @@ export default function LeadDetailPage({
                                     dilanjutkan.
                                 </p>
                             ) : (
-                                <button
-                                    type="button"
-                                    onClick={() => setFollowUpOpen(true)}
-                                    className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary-soft px-3 py-2 text-[0.8438rem] font-bold text-primary-deep transition-colors hover:bg-accent"
-                                >
-                                    <Plus
-                                        className="size-3.5"
-                                        strokeWidth={2.5}
-                                        aria-hidden
-                                    />
-                                    Jadwalkan follow-up
-                                </button>
+                                can('leads') && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setFollowUpOpen(true)}
+                                        className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary-soft px-3 py-2 text-[0.8438rem] font-bold text-primary-deep transition-colors hover:bg-accent"
+                                    >
+                                        <Plus
+                                            className="size-3.5"
+                                            strokeWidth={2.5}
+                                            aria-hidden
+                                        />
+                                        Jadwalkan follow-up
+                                    </button>
+                                )
                             )}
                         </Panel>
 
@@ -262,11 +282,30 @@ export default function LeadDetailPage({
 
                         <Panel
                             title="Client"
-                            description="Kontak dan identitas badan usaha."
+                            description="Kontak, identitas, dan layanan yang dibutuhkan."
                         >
                             <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                                {services.length > 0 && (
+                                    <Fact label="Layanan" wide>
+                                        <span className="grid gap-2 sm:grid-cols-2">
+                                            {services.map(([main, subs]) => (
+                                                <span
+                                                    className="min-w-0"
+                                                    key={main}
+                                                >
+                                                    {main}
+                                                    {subs.length > 0 && (
+                                                        <span className="mt-0.5 block text-xs leading-relaxed font-medium wrap-anywhere text-muted-foreground">
+                                                            {subs.join(', ')}
+                                                        </span>
+                                                    )}
+                                                </span>
+                                            ))}
+                                        </span>
+                                    </Fact>
+                                )}
                                 <Fact label="PIC">
-                                    {lead.pic}
+                                    {lead.pic || <Blank />}
                                     {lead.picRole ? (
                                         <span className="block text-xs font-normal text-muted-foreground">
                                             {lead.picRole}
@@ -334,12 +373,14 @@ export default function LeadDetailPage({
                                     <p className="text-xs text-muted-foreground">
                                         Belum ada nomor atau email yang bisa
                                         dihubungi.{' '}
-                                        <Link
-                                            href={leadEdit(lead.id)}
-                                            className="font-bold text-primary-deep underline underline-offset-4"
-                                        >
-                                            Lengkapi
-                                        </Link>
+                                        {can('leads') && (
+                                            <Link
+                                                href={leadEdit(lead.id)}
+                                                className="font-bold text-primary-deep underline underline-offset-4"
+                                            >
+                                                Lengkapi
+                                            </Link>
+                                        )}
                                     </p>
                                 ) : null}
                             </div>
@@ -460,64 +501,70 @@ export default function LeadDetailPage({
                             />
                         ) : null}
 
-                        <Panel
-                            title="Surat"
-                            description="Penawaran dan surat lain yang dibuat untuk client ini."
-                        >
-                            {letters.length === 0 ? (
-                                <p className="rounded-lg border border-dashed border-border bg-neutral-soft/60 px-3 py-5 text-center text-xs text-muted-foreground">
-                                    Belum ada surat untuk client ini.
-                                </p>
-                            ) : (
-                                <ul className="flex flex-col divide-y divide-border">
-                                    {letters.map((letter) => (
-                                        <li key={letter.id}>
-                                            <Link
-                                                href={letterShow(letter.id)}
-                                                prefetch
-                                                className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
-                                            >
-                                                <span className="min-w-0">
-                                                    <span className="block truncate text-[0.8438rem] font-bold">
-                                                        {letter.subject}
+                        {can('letters', 'view') && (
+                            <Panel
+                                title="Surat"
+                                description="Penawaran dan surat lain yang dibuat untuk client ini."
+                            >
+                                {letters.length === 0 ? (
+                                    <p className="rounded-lg border border-dashed border-border bg-neutral-soft/60 px-3 py-5 text-center text-xs text-muted-foreground">
+                                        Belum ada surat untuk client ini.
+                                    </p>
+                                ) : (
+                                    <ul className="flex flex-col divide-y divide-border">
+                                        {letters.map((letter) => (
+                                            <li key={letter.id}>
+                                                <Link
+                                                    href={letterShow(letter.id)}
+                                                    prefetch
+                                                    className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                                                >
+                                                    <span className="min-w-0">
+                                                        <span className="block truncate text-[0.8438rem] font-bold">
+                                                            {letter.subject}
+                                                        </span>
+                                                        <span
+                                                            className="block truncate text-xs text-muted-foreground"
+                                                            data-numeric
+                                                        >
+                                                            {letter.number ??
+                                                                'Belum bernomor'}{' '}
+                                                            ·{' '}
+                                                            {entryDate(
+                                                                letter.date,
+                                                            )}
+                                                        </span>
                                                     </span>
-                                                    <span
-                                                        className="block truncate text-xs text-muted-foreground"
-                                                        data-numeric
-                                                    >
-                                                        {letter.number ??
-                                                            'Belum bernomor'}{' '}
-                                                        ·{' '}
-                                                        {entryDate(letter.date)}
-                                                    </span>
-                                                </span>
-                                                <StatusPill
-                                                    status={letter.status}
-                                                    label={letter.statusLabel}
-                                                    className="shrink-0"
-                                                />
-                                            </Link>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
+                                                    <StatusPill
+                                                        status={letter.status}
+                                                        label={
+                                                            letter.statusLabel
+                                                        }
+                                                        className="shrink-0"
+                                                    />
+                                                </Link>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
 
-                            {closed ? null : (
-                                <Link
-                                    href={letterCreate({
-                                        query: { lead: lead.id },
-                                    })}
-                                    className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary-soft px-3 py-2 text-[0.8438rem] font-bold text-primary-deep transition-colors hover:bg-accent"
-                                >
-                                    <Plus
-                                        className="size-3.5"
-                                        strokeWidth={2.5}
-                                        aria-hidden
-                                    />
-                                    Buat surat
-                                </Link>
-                            )}
-                        </Panel>
+                                {closed || !can('letters') ? null : (
+                                    <Link
+                                        href={letterCreate({
+                                            query: { lead: lead.id },
+                                        })}
+                                        className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary-soft px-3 py-2 text-[0.8438rem] font-bold text-primary-deep transition-colors hover:bg-accent"
+                                    >
+                                        <Plus
+                                            className="size-3.5"
+                                            strokeWidth={2.5}
+                                            aria-hidden
+                                        />
+                                        Buat surat
+                                    </Link>
+                                )}
+                            </Panel>
+                        )}
 
                         <Panel
                             title="Asal"
@@ -561,6 +608,7 @@ export default function LeadDetailPage({
                             {lead.office ? (
                                 <OfficeMap
                                     point={lead.office}
+                                    precision={lead.officePrecision}
                                     onChange={() => undefined}
                                     readOnly
                                 />
@@ -622,7 +670,9 @@ function handoverRows(lead: LeadDetail) {
     return [
         {
             label: 'Client',
-            value: `${person ? lead.name : lead.company} · ${person ? 'Pribadi' : 'Badan'}`,
+            value: lead.entity
+                ? `${person ? lead.name : lead.company} · ${person ? 'Pribadi' : 'Badan'}`
+                : lead.company,
         },
         { label: 'NPWP', value: lead.npwp },
         { label: 'Email', value: lead.email },
@@ -655,6 +705,8 @@ function FollowUpList({
     leadId: number;
     closed: boolean;
 }) {
+    const can = usePermissions();
+
     if (items.length === 0) {
         return (
             <p className="rounded-lg border border-dashed border-border bg-neutral-soft/60 px-3 py-6 text-center text-xs text-muted-foreground">
@@ -722,7 +774,7 @@ function FollowUpList({
                         </span>
                     </span>
 
-                    {item.done || closed ? null : (
+                    {item.done || closed || !can('leads') ? null : (
                         <button
                             type="button"
                             onClick={() =>

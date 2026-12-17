@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Models\Concerns\RecordsActivity;
+use App\Support\RolePermissions;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -20,6 +21,8 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string $name
  * @property string $email
  * @property string|null $role
+ * @property string|null $access_role
+ * @property bool $is_active
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $two_factor_secret
@@ -38,6 +41,15 @@ class User extends Authenticatable implements PasskeyUser
 
     use RecordsActivity;
 
+    public const ACCESS_ROLES = ['admin' => 'Admin', 'direktur' => 'Direktur', 'manager' => 'Manager'];
+
+    protected $attributes = ['is_active' => true];
+
+    public function canManageTeam(): bool
+    {
+        return (RolePermissions::forUser($this)['team'] ?? 'off') === 'manage';
+    }
+
     /**
      * Get the attributes that should be cast.
      *
@@ -47,6 +59,7 @@ class User extends Authenticatable implements PasskeyUser
     {
         return [
             'email_verified_at' => 'datetime',
+            'is_active' => 'boolean',
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
         ];
@@ -67,7 +80,7 @@ class User extends Authenticatable implements PasskeyUser
         return route('team', absolute: false);
     }
 
-    /** Sign-in bookkeeping, not something a person did to the record. */
+    /** @return list<string> */
     public function activityIgnores(): array
     {
         return ['email_verified_at', 'last_seen_at'];

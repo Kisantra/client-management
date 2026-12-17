@@ -62,7 +62,52 @@ class Pipeline
     /** @return array<int, string> */
     public static function services(): array
     {
-        return config('pipeline.services');
+        return array_keys(self::serviceCatalog());
+    }
+
+    /**
+     * Keep a retired subservice selectable only when editing its existing record.
+     *
+     * @param  array<string, list<string>>  $existing
+     * @return array<string, list<string>>
+     */
+    public static function serviceCatalog(array $existing = []): array
+    {
+        $catalog = config('pipeline.services');
+        foreach (array_intersect_key($existing, $catalog) as $main => $subs) {
+            $catalog[$main] = array_values(array_unique([...$catalog[$main], ...$subs]));
+        }
+
+        return $catalog;
+    }
+
+    /** @return array<string, list<string>> */
+    public static function legacyService(string $name): array
+    {
+        foreach (self::serviceCatalog() as $main => $subservices) {
+            if ($name === $main) {
+                return [$main => []];
+            }
+            if (in_array($name, $subservices, true)) {
+                return [$main => [$name]];
+            }
+        }
+
+        return [];
+    }
+
+    /** @param array<string, list<string>> $choices */
+    public static function serviceSummary(array $choices): string
+    {
+        return collect(self::orderedChoices($choices))
+            ->map(fn (array $subs, string $main) => $subs ? $main.' ('.implode(', ', $subs).')' : $main)
+            ->implode(' · ');
+    }
+
+    /** JSON object keys may be reordered by MySQL. Keep one display order on all screens. */
+    public static function orderedChoices(array $choices): array
+    {
+        return array_replace(array_intersect_key(self::serviceCatalog(), $choices), $choices);
     }
 
     /**

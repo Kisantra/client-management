@@ -1,12 +1,14 @@
 import { Link } from '@inertiajs/react';
 import type { InertiaLinkProps } from '@inertiajs/react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, GripVertical } from 'lucide-react';
 import { ChannelMarks } from '@/components/content/channel-marks';
+import { CommentBadge } from '@/components/content/comment-badge';
 import {
     LateMark,
     STATUS_DOT,
     StatusPill,
 } from '@/components/content/status-mark';
+import type { CalendarDrag } from '@/components/content/use-calendar-drag';
 import type { ContentRow, SpecialDay } from '@/data/content';
 import { dayLabel, timeLabel } from '@/data/content';
 import { CHANNEL_LABELS } from '@/data/dashboard';
@@ -19,11 +21,13 @@ import { cn } from '@/lib/utils';
 type Href = NonNullable<InertiaLinkProps['href']>;
 
 export function ContentAgenda({
+    drag,
     items,
     today,
     hrefFor,
     specialDays,
 }: {
+    drag: CalendarDrag;
     items: ContentRow[];
     today: string;
     /** The calendar with this piece's panel open. */
@@ -95,10 +99,11 @@ export function ContentAgenda({
                             />
                         </h3>
 
-                        <ul className="flex flex-col">
+                        <ul className="flex flex-col gap-1.5">
                             {rows.map((item) => (
                                 <li key={item.id}>
                                     <AgendaRow
+                                        drag={drag}
                                         item={item}
                                         href={hrefFor(item.id)}
                                     />
@@ -112,18 +117,43 @@ export function ContentAgenda({
     );
 }
 
-function AgendaRow({ item, href }: { item: ContentRow; href: Href }) {
+function AgendaRow({
+    item,
+    href,
+    drag,
+}: {
+    item: ContentRow;
+    href: Href;
+    drag: CalendarDrag;
+}) {
     return (
         <Link
             href={href}
-            only={['selected']}
+            only={['selected', 'commentActivity']}
             preserveState
             preserveScroll
+            draggable={false}
+            onPointerDown={(event) => drag.start(event, item, true)}
+            onClickCapture={drag.preventClick}
+            data-agenda-item={item.id}
             className={cn(
-                '-mx-2 flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-neutral-soft',
+                '-mx-2 flex items-center gap-2 rounded-md px-2 py-2.5 transition-colors hover:bg-neutral-soft sm:gap-3',
                 item.late && 'bg-destructive-soft/60 hover:bg-destructive-soft',
+                !!item.discussion?.unread.length &&
+                    'bg-primary-soft/60 ring-1 ring-primary/35 ring-inset hover:bg-primary-soft',
+                drag.enabled && 'select-none',
+                drag.pending?.id === item.id && 'opacity-60',
             )}
         >
+            {drag.enabled && (
+                <span
+                    data-calendar-grip
+                    aria-hidden
+                    className="-my-2.5 -mr-2 -ml-2 grid h-12 w-8 shrink-0 cursor-grab touch-none place-items-center text-muted-foreground [-webkit-touch-callout:none]"
+                >
+                    <GripVertical className="size-4" />
+                </span>
+            )}
             <span
                 className={cn(
                     'size-2.5 shrink-0 rounded-full',
@@ -146,11 +176,11 @@ function AgendaRow({ item, href }: { item: ContentRow; href: Href }) {
                 {timeLabel(item.scheduledTime) ?? '—'}
             </span>
 
-            <span className="min-w-0 flex-1">
-                <span className="block truncate text-[0.8438rem] font-bold">
+            <span className="@container min-w-0 flex-1">
+                <span className="line-clamp-2 text-[0.8438rem] leading-snug font-bold wrap-anywhere">
                     {item.title}
                 </span>
-                <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                     {/* One channel is worth naming; a set of them is already
                         said by its marks, and the words would crowd the row. */}
                     <span className="inline-flex items-center gap-1">
@@ -183,6 +213,21 @@ function AgendaRow({ item, href }: { item: ContentRow; href: Href }) {
                         </>
                     ) : null}
                 </span>
+                {(item.discussion || item.late) && (
+                    <span
+                        className={cn(
+                            'mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground',
+                            !item.discussion && 'sm:hidden',
+                        )}
+                    >
+                        <CommentBadge discussion={item.discussion} />
+                        {item.late && (
+                            <span className="inline-flex sm:hidden">
+                                <LateMark days={item.daysLate} />
+                            </span>
+                        )}
+                    </span>
+                )}
             </span>
 
             <span className="hidden shrink-0 sm:block">
@@ -192,12 +237,6 @@ function AgendaRow({ item, href }: { item: ContentRow; href: Href }) {
                     <StatusPill status={item.status} />
                 )}
             </span>
-            {item.late ? (
-                <span className="shrink-0 sm:hidden">
-                    <LateMark days={item.daysLate} />
-                </span>
-            ) : null}
-
             <ChevronRight
                 className="size-4 shrink-0 text-muted-foreground"
                 strokeWidth={2}

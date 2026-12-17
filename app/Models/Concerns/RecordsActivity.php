@@ -3,6 +3,7 @@
 namespace App\Models\Concerns;
 
 use App\Models\Activity;
+use App\Support\Pipeline;
 use BackedEnum;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -78,10 +79,14 @@ trait RecordsActivity
             'npwp' => 'NPWP',
             'address' => 'Alamat',
             'city' => 'Kota',
+            'office_lat' => 'Lintang kantor',
+            'office_lng' => 'Bujur kantor',
+            'office_precision' => 'Ketepatan lokasi kantor',
             'channel' => 'Channel',
             'channels' => 'Channel',
             'source' => 'Asal',
             'service' => 'Layanan',
+            'service_choices' => 'Rincian layanan',
             'value' => 'Estimasi nilai',
             'contract_months' => 'Durasi kontrak',
             'contract_start' => 'Mulai kontrak',
@@ -109,7 +114,9 @@ trait RecordsActivity
             'confirmed' => 'Dikonfirmasi',
             'resolved_at' => 'Diselesaikan',
             'name' => 'Nama',
-            'role' => 'Peran',
+            'role' => 'Jabatan',
+            'access_role' => 'Role akses',
+            'is_active' => 'Status akun',
             'content_id' => 'Konten',
             'lead_id' => 'Lead',
         ];
@@ -174,12 +181,20 @@ trait RecordsActivity
     /** One value, as it should read in a sentence. */
     protected function activityValue(string $field, mixed $value): ?string
     {
+        if ($field === 'is_active') {
+            return $value ? 'Aktif' : 'Nonaktif';
+        }
+
         if ($value instanceof BackedEnum) {
             $value = $value->value;
         }
 
         if ($value === null || $value === '' || $value === []) {
             return null;
+        }
+
+        if ($field === 'service_choices') {
+            return Pipeline::serviceSummary(is_array($value) ? $value : json_decode($value, true));
         }
 
         if (is_bool($value)) {

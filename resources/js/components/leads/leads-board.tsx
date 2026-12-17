@@ -19,6 +19,7 @@ import {
 import { CHANNEL_LABELS } from '@/data/dashboard';
 import { shortRupiah } from '@/data/leads';
 import type { Lead } from '@/data/leads';
+import { usePermissions } from '@/hooks/use-permissions';
 import { usePipeline, useStageRequirement } from '@/hooks/use-pipeline';
 import { cn } from '@/lib/utils';
 import { show as leadShow } from '@/routes/leads';
@@ -527,14 +528,17 @@ function BoardCard({
     onClickCapture: (event: React.MouseEvent) => void;
     onMove: (lead: Lead, toStage: string) => void;
 }) {
+    const can = usePermissions();
+
     return (
         <article
-            onPointerDown={onPointerDown}
+            onPointerDown={can('leads') ? onPointerDown : undefined}
             onClickCapture={onClickCapture}
             /* Vertical panning still scrolls the column; sideways is ours. */
-            style={{ touchAction: 'pan-y' }}
+            style={{ touchAction: can('leads') ? 'pan-y' : 'auto' }}
             className={cn(
-                'group/card shrink-0 cursor-grab rounded-lg border border-border bg-card px-3.5 py-3 shadow-lift transition-[box-shadow,border-color] duration-200 select-none hover:border-primary/35 hover:shadow-lift-lg active:cursor-grabbing',
+                can('leads') && 'cursor-grab active:cursor-grabbing',
+                'group/card shrink-0 rounded-lg border border-border bg-card px-3.5 py-3 shadow-lift transition-[box-shadow,border-color] duration-200 select-none hover:border-primary/35 hover:shadow-lift-lg',
                 /* While a card is in the air the others stop reacting: the
                    column underneath is the drop target, and a link that
                    prefetches on hover must not fire once per card crossed. */
@@ -557,6 +561,8 @@ function CardBody({
     lead: Lead;
     onMove?: (lead: Lead, toStage: string) => void;
 }) {
+    const can = usePermissions();
+
     return (
         <>
             {/* A bounded chip parses faster than another run of grey text. */}
@@ -569,7 +575,9 @@ function CardBody({
                         </span>
                     </span>
                 </span>
-                {onMove ? <StageMenu lead={lead} onMove={onMove} /> : null}
+                {onMove && can('leads') ? (
+                    <StageMenu lead={lead} onMove={onMove} />
+                ) : null}
             </p>
 
             <h3 className="mt-2 text-sm leading-snug font-bold">
@@ -598,8 +606,8 @@ function CardBody({
                 <span className="min-w-0 truncate text-muted-foreground">
                     <span className="font-bold text-foreground" data-numeric>
                         {shortRupiah(lead.value)}
-                    </span>{' '}
-                    · {lead.pic}
+                    </span>
+                    {lead.pic && ` · ${lead.pic}`}
                 </span>
 
                 {lead.stalled ? (

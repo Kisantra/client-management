@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { NotificationBell } from '@/components/notification-bell';
 import { SidebarTrigger } from '@/components/ui/sidebar';
+import { usePermissions } from '@/hooks/use-permissions';
 import type { BreadcrumbItem as BreadcrumbItemType } from '@/types';
 
 export function AppSidebarHeader({
@@ -11,6 +12,7 @@ export function AppSidebarHeader({
 }: {
     breadcrumbs?: BreadcrumbItemType[];
 }) {
+    const can = usePermissions();
     const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
     return (
@@ -57,7 +59,7 @@ export function AppSidebarHeader({
                     </button>
 
                     <HeaderAction label="Pesan" icon={Mail} />
-                    <NotificationBell />
+                    {can('content', 'view') && <NotificationBell />}
                 </div>
             </header>
 

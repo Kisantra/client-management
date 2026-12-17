@@ -39,6 +39,7 @@ import type { ChannelKey } from '@/data/dashboard';
 import type { ContentIdea } from '@/data/ideas';
 import { entryDate, TODAY } from '@/data/leads';
 import { useContentPlan } from '@/hooks/use-content-plan';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { content as contentIndex } from '@/routes';
 import { ideas as ideasIndex, news as newsIndex } from '@/routes/content';
@@ -55,6 +56,7 @@ type Props = {
 };
 
 export default function ContentIdeasPage({ ideas }: Props) {
+    const can = usePermissions();
     const fresh = ideas.filter((idea) => idea.content === null);
     const used = ideas.filter((idea) => idea.content !== null);
 
@@ -122,14 +124,16 @@ export default function ContentIdeasPage({ ideas }: Props) {
                         state of the page: it gets a button here and the page
                         gets to be the list.
                     */}
-                    <Button
-                        size="lg"
-                        className="w-full shadow-teal sm:w-auto"
-                        onClick={() => setWriting(true)}
-                    >
-                        <Plus strokeWidth={2} aria-hidden />
-                        Tulis Ide
-                    </Button>
+                    {can('content') && (
+                        <Button
+                            size="lg"
+                            className="w-full shadow-teal sm:w-auto"
+                            onClick={() => setWriting(true)}
+                        >
+                            <Plus strokeWidth={2} aria-hidden />
+                            Tulis Ide
+                        </Button>
+                    )}
                 </div>
 
                 <div className="flex flex-col gap-5">
@@ -170,13 +174,15 @@ export default function ContentIdeasPage({ ideas }: Props) {
                                 </p>
                                 {/* An empty panel that only describes the way
                                     out is a dead end; this is the way out. */}
-                                <Button
-                                    className="mt-1 shadow-teal"
-                                    onClick={() => setWriting(true)}
-                                >
-                                    <Plus strokeWidth={2} aria-hidden />
-                                    Tulis Ide
-                                </Button>
+                                {can('content') && (
+                                    <Button
+                                        className="mt-1 shadow-teal"
+                                        onClick={() => setWriting(true)}
+                                    >
+                                        <Plus strokeWidth={2} aria-hidden />
+                                        Tulis Ide
+                                    </Button>
+                                )}
                             </div>
                         ) : (
                             <ul className="flex flex-col">
@@ -253,37 +259,41 @@ export default function ContentIdeasPage({ ideas }: Props) {
                                             </div>
 
                                             <div className="flex shrink-0 items-center gap-1.5">
-                                                <Button
-                                                    size="sm"
-                                                    className="shadow-teal"
-                                                    onClick={() =>
-                                                        schedule(idea)
-                                                    }
-                                                >
-                                                    <CalendarPlus
-                                                        strokeWidth={2}
-                                                        aria-hidden
-                                                    />
-                                                    <span className="hidden sm:inline">
-                                                        Jadwalkan
-                                                    </span>
-                                                </Button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setDeleting(idea)
-                                                    }
-                                                    className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-neutral-soft hover:text-foreground"
-                                                >
-                                                    <Trash2
-                                                        className="size-4"
-                                                        strokeWidth={2}
-                                                        aria-hidden
-                                                    />
-                                                    <span className="sr-only">
-                                                        Hapus {idea.title}
-                                                    </span>
-                                                </button>
+                                                {can('content') && (
+                                                    <Button
+                                                        size="sm"
+                                                        className="shadow-teal"
+                                                        onClick={() =>
+                                                            schedule(idea)
+                                                        }
+                                                    >
+                                                        <CalendarPlus
+                                                            strokeWidth={2}
+                                                            aria-hidden
+                                                        />
+                                                        <span className="hidden sm:inline">
+                                                            Jadwalkan
+                                                        </span>
+                                                    </Button>
+                                                )}
+                                                {can('content') && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setDeleting(idea)
+                                                        }
+                                                        className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-neutral-soft hover:text-foreground"
+                                                    >
+                                                        <Trash2
+                                                            className="size-4"
+                                                            strokeWidth={2}
+                                                            aria-hidden
+                                                        />
+                                                        <span className="sr-only">
+                                                            Hapus {idea.title}
+                                                        </span>
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     </li>

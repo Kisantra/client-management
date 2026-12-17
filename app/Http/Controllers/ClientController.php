@@ -86,7 +86,7 @@ class ClientController extends Controller
             'channels' => $this->channels($this->matching($filters, $period, except: 'channel')),
             'owners' => $this->owners($this->matching($filters, $period, except: 'pj')),
             'sources' => $this->sources(clone $matching),
-            'services' => $this->base()->distinct()->orderBy('service')->pluck('service')->all(),
+            'services' => $this->serviceOptions(),
             'rows' => $this->page(clone $matching, $filters),
         ]);
     }
@@ -213,7 +213,7 @@ class ClientController extends Controller
             )
             ->when(
                 $filters['layanan'] !== 'semua',
-                fn (Builder $query) => $query->where('service', $filters['layanan']),
+                fn (Builder $query) => $this->filterService($query, $filters['layanan']),
             )
             ->when($filters['q'] !== '', function (Builder $query) use ($filters) {
                 $like = '%'.$filters['q'].'%';
@@ -221,11 +221,39 @@ class ClientController extends Controller
                 $query->where(fn (Builder $group) => $group
                     ->where('company', 'like', $like)
                     ->orWhere('pic', 'like', $like)
-                    ->orWhere('service', 'like', $like)
+                    ->orWhere(fn (Builder $services) => $services->matchingService($like))
                     ->orWhere('source', 'like', $like)
                     ->orWhere('owner', 'like', $like)
                     ->orWhere('city', 'like', $like));
             });
+    }
+
+    /** Offer each service once, including names from older free-text records. */
+    private function serviceOptions(): array
+    {
+        return $this->base()->select(['service', 'service_choices'])->get()
+            ->flatMap(function (Lead $lead) {
+                $choices = $lead->service_choices;
+
+                return $choices
+                    ? [...array_keys($choices), ...array_merge(...array_values($choices))]
+                    : [$lead->service];
+            })->unique()->sort()->values()->all();
+    }
+
+    private function filterService(Builder $query, string $service): void
+    {
+        $query->where(function (Builder $match) use ($service) {
+            $match->where('service', $service);
+            if (in_array($service, Pipeline::services(), true)) {
+                $match->orWhereNotNull('service_choices->'.$service);
+
+                return;
+            }
+            foreach (Pipeline::services() as $main) {
+                $match->orWhereJsonContains('service_choices->'.$main, $service);
+            }
+        });
     }
 
     /**

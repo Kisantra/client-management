@@ -98,3 +98,104 @@ it('validates deadlines and keeps counts independent of the dashboard page', fun
         ->where('agenda.counts.all.today', 6)->where('agenda.page', 2)
         ->where('agenda.last', 2)->has('agenda.items', 1));
 });
+
+it('shows the three progress columns without duplicating completed work and respects board filters', function () {
+    foreach (['draft', 'review', 'approved', 'published'] as $status) {
+        $post = Content::create([
+            'title' => 'Konten '.$status, 'channels' => ['instagram'], 'type' => 'videos',
+            'owner' => 'Rani', 'scheduled_for' => '2026-12-15', 'status' => $status,
+            'status_changed_at' => '2026-12-14',
+        ]);
+        if ($status === 'draft') {
+            $post->links()->create(['channel' => 'instagram', 'url' => 'https://example.org/post']);
+        }
+    }
+    Task::create(['title' => 'Terlambat', 'assigned_to' => $this->other->id, 'due_on' => '2026-12-14']);
+    Task::create(['title' => 'Besok', 'assigned_to' => $this->member->id, 'due_on' => '2026-12-16', 'started_at' => now()]);
+
+    $this->get(route('tasks'))->assertInertia(fn ($page) => $page
+        ->where('agenda.scope', 'team')
+        ->has('agenda.board.columns', 3)
+        ->where('agenda.board.columns.0.key', 'todo')->where('agenda.board.columns.0.count', 2)
+        ->where('agenda.board.columns.0.items.0.title', 'Konten draft')
+        ->where('agenda.board.columns.0.items.0.links.instagram', 'https://example.org/post')
+        ->where('agenda.board.columns.1.key', 'doing')->where('agenda.board.columns.1.count', 3)
+        ->where('agenda.board.columns.2.key', 'done')->where('agenda.board.columns.2.count', 1)
+        ->where('agenda.board.columns.2.items.0.title', 'Konten published')
+        ->where('agenda.counts.all.finished', 1));
+
+    $this->get(route('tasks', ['scope' => 'mine', 'kind' => 'task', 'due' => 'upcoming']))->assertInertia(fn ($page) => $page
+        ->where('agenda.board.columns.0.count', 0)
+        ->where('agenda.board.columns.1.count', 1)
+        ->where('agenda.board.columns.1.items.0.title', 'Besok')
+        ->where('agenda.board.columns.2.count', 0));
+
+    $this->get(route('tasks', ['due' => 'late']))->assertInertia(fn ($page) => $page
+        ->where('agenda.board.columns.0.count', 1)
+        ->where('agenda.board.columns.1.count', 0)
+        ->where('agenda.board.columns.2.count', 0));
+
+    $this->get(route('tasks', ['agenda' => 'late']))->assertInertia(fn ($page) => $page
+        ->where('agenda.board', null)->where('agenda.items.0.title', 'Terlambat'));
+});
+
+it('keeps a manual task in sync across the board and list and enforces its permissions', function () {
+    $task = Task::create([
+        'title' => 'Presentasi', 'assigned_to' => $this->member->id, 'created_by' => $this->other->id, 'due_on' => '2026-12-15',
+    ]);
+    $url = route('tasks.update', $task);
+    $this->patch($url, ['progress' => 'other'])->assertSessionHasErrors('progress');
+    $this->patch($url, ['progress' => 'doing'])->assertSessionHasNoErrors();
+    expect($task->refresh()->started_at)->not->toBeNull()->and($task->completed_at)->toBeNull();
+    $this->get(route('tasks', ['view' => 'daftar']))->assertInertia(fn ($page) => $page
+        ->where('agenda.board', null)->where('agenda.items.0.inProgress', true));
+
+    $this->patch($url, ['progress' => 'done'])->assertSessionHasNoErrors();
+    $this->get(route('tasks', ['due' => 'today']))->assertInertia(fn ($page) => $page
+        ->where('agenda.counts.task.finished', 1)
+        ->where('agenda.board.columns.1.count', 0)
+        ->where('agenda.board.columns.2.items.0.done', true));
+    $this->patch($url, ['done' => false])->assertRedirect();
+    $this->get(route('tasks'))->assertInertia(fn ($page) => $page->where('agenda.board.columns.1.items.0.inProgress', true));
+    $this->actingAs($this->other)->patch($url, ['progress' => 'todo'])->assertSessionHasNoErrors();
+    expect($task->refresh()->started_at)->toBeNull()->and($task->completed_at)->toBeNull();
+    $this->actingAs(User::factory()->create())->patch($url, ['progress' => 'doing'])->assertForbidden();
+});
+
+it('only records contact on completion of a due follow-up and keeps its lead unchanged while working', function () {
+    $lead = Lead::create([
+        'entity' => 'PT', 'company' => 'Contoh', 'pic' => 'Nita', 'owner' => 'Rani',
+        'service' => 'PPN', 'stage' => 'kontak', 'channel' => 'whatsapp',
+        'entered_at' => '2026-12-12', 'stage_changed_at' => '2026-12-12',
+    ]);
+    $follow = $lead->followUps()->create([
+        'scheduled_for' => '2026-12-15', 'via' => 'WhatsApp', 'note' => 'Tanyakan jadwal',
+    ]);
+    $url = route('leads.follow-ups.update', [$lead, $follow]);
+    $this->patch($url, ['progress' => 'doing'])->assertSessionHasNoErrors();
+    expect($lead->refresh()->last_contact_at)->toBeNull();
+    $this->get(route('tasks', ['scope' => 'mine']))->assertInertia(fn ($page) => $page
+        ->where('agenda.board.columns.1.items.0.kind', 'followup')
+        ->where('agenda.board.columns.1.items.0.leadId', $lead->id));
+    $this->patch($url, ['progress' => 'done'])->assertSessionHasNoErrors();
+    expect($lead->refresh()->last_contact_at->toDateString())->toBe('2026-12-15')
+        ->and($lead->stage)->toBe('kontak')->and($follow->refresh()->done)->toBeTrue();
+    $this->patch($url, ['progress' => 'todo'])->assertSessionHasNoErrors();
+    expect($follow->refresh()->started_at)->toBeNull()->and($follow->done)->toBeFalse();
+    $lead->update(['status' => Lead::CLOSED]);
+    $this->patch($url, ['progress' => 'doing'])->assertStatus(409);
+});
+
+it('paginates each column independently and clamps stale pages', function () {
+    foreach (range(1, 10) as $n) {
+        Task::create(['title' => "Tugas $n", 'due_on' => '2026-12-15']);
+        Task::create(['title' => "Proses $n", 'due_on' => '2026-12-15', 'started_at' => now()]);
+    }
+    $this->get(route('tasks', ['todoPage' => 200, 'doingPage' => -1]))->assertInertia(fn ($page) => $page
+        ->where('agenda.board.columns.0.page', 2)
+        ->where('agenda.board.columns.0.count', 10)
+        ->has('agenda.board.columns.0.items', 2)
+        ->where('agenda.board.columns.1.page', 1)
+        ->has('agenda.board.columns.1.items', 8)
+        ->where('agenda.board.columns.2.page', 1));
+});

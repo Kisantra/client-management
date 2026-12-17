@@ -54,6 +54,7 @@ export type AppNotification = {
     id: string;
     data: {
         kind: string;
+        contentId?: number;
         title: string;
         body: string;
         url: string;
@@ -63,11 +64,17 @@ export type AppNotification = {
     at: string;
 };
 
+export type NotificationPage = {
+    items: AppNotification[];
+    next: string | null;
+};
+
 /** Someone a piece of work can be put down to. */
 export type TeamMember = {
     name: string;
     /** False for a name the work carries that has no sign-in yet. */
     hasAccount: boolean;
+    assignable: boolean;
     /** Unfinished content they are holding. There is no capacity to measure
      *  it against yet, so the figure stands alone rather than inventing one. */
     active: number;
@@ -83,6 +90,7 @@ export type SharedProps = {
     contentPlan: SharedContent;
     counts: {
         leads: number;
+        archivedLeads: number;
         clients: number;
         content: number;
         ideas: number;
@@ -92,6 +100,6 @@ export type SharedProps = {
     } | null;
     /** Who may be put down as PJ, accounts first. */
     team: TeamMember[] | null;
-    notifications: { items: AppNotification[]; unread: number } | null;
+    notifications: (NotificationPage & { unread: number }) | null;
     [key: string]: unknown;
 };

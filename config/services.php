@@ -2,6 +2,10 @@
 
 return [
 
+    'photon' => [
+        'url' => env('PHOTON_URL', 'https://photon.komoot.io/api/'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services

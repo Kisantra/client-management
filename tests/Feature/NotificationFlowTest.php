@@ -4,8 +4,10 @@ use App\Models\Content;
 use App\Models\User;
 use App\Notifications\ContentCommentAdded;
 use App\Notifications\ContentStatusChanged;
+use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     Carbon::setTestNow(Carbon::parse('2026-08-20 10:00'));
@@ -44,6 +46,63 @@ it('tells the rest of the team when a review note lands, but not the writer', fu
         ->and($data['body'])->toContain('Batas Lapor SPT Badan')
         ->and($data['url'])->toBe('/content?konten='.$content->id)
         ->and($this->teammate->notifications()->first()->type)->toBe(ContentCommentAdded::class);
+});
+
+it('shows calendar discussion totals and marks only the comments seen by this reader', function () {
+    $first = notifPiece();
+    $second = notifPiece(['title' => 'Konten lain']);
+    $this->post(route('content.comments.store', $first), ['body' => 'Tolong cek lagi.']);
+    $seen = $this->teammate->notifications()->first();
+    expect($seen->data['contentId'])->toBe($first->id)
+        ->and($seen->data['commentId'])->toBe($first->comments()->first()->id);
+    $this->post(route('content.comments.store', $second), ['body' => 'Lihat slide 3.']);
+    $this->post(route('content.status.store', $first), ['status' => 'review']);
+
+    $this->get(route('content'))->assertInertia(fn ($page) => $page
+        ->where("commentActivity.{$first->id}.total", 1)
+        ->has("commentActivity.{$first->id}.unread", 0));
+    $this->actingAs($this->teammate)->get(route('content'))->assertInertia(fn ($page) => $page
+        ->where("commentActivity.{$first->id}.unread", [$seen->id])
+        ->has("commentActivity.{$second->id}.unread", 1));
+
+    $receipts = $this->teammate->notifications()->pluck('id')->all();
+    $this->actingAs($this->actor)->post(route('content.comments.store', $first), ['body' => 'Baru saja masuk.']);
+    $this->actingAs($this->teammate)->post(route('content.comments.store', $first), ['body' => 'Sudah saya cek.']);
+    $receipts[] = $this->actor->notifications()->first()->id;
+    $this->post(route('notifications.read-comments', $first), ['ids' => $receipts])->assertRedirect();
+
+    expect($seen->fresh()->read_at)->not->toBeNull()
+        ->and($this->actor->unreadNotifications()->count())->toBe(1)
+        ->and($this->teammate->unreadNotifications()->count())->toBe(3);
+    $this->get(route('content'))->assertInertia(fn ($page) => $page
+        ->where("commentActivity.{$first->id}.total", 3)
+        ->has("commentActivity.{$first->id}.unread", 1)
+        ->has("commentActivity.{$second->id}.unread", 1));
+
+    $this->post(route('notifications.read-all'));
+    $this->get(route('content'))->assertInertia(fn ($page) => $page
+        ->where("commentActivity.{$first->id}.total", 3)
+        ->has("commentActivity.{$first->id}.unread", 0));
+});
+
+it('keeps badges scoped to visible events and ignores deleted comments', function () {
+    $piece = notifPiece(['scheduled_for' => '2026-10-01']);
+    $this->post(route('content.comments.store', $piece), ['body' => 'Catatan yang dihapus.']);
+    $piece->comments()->delete();
+    $piece->comments()->create(['author' => 'Sari', 'body' => 'Catatan sebelumnya.']);
+    $this->actingAs($this->teammate)->get(route('content'))->assertInertia(fn ($page) => $page
+        ->has('commentActivity', 0));
+    $this->get(route('content', ['konten' => $piece->id]))->assertInertia(fn ($page) => $page
+        ->where("commentActivity.{$piece->id}.total", 1)
+        ->has("commentActivity.{$piece->id}.unread", 0));
+
+    $legacy = $this->teammate->notifications()->create([
+        'id' => (string) Str::uuid(),
+        'type' => ContentCommentAdded::class,
+        'data' => ['kind' => 'komentar', 'url' => '/content?konten='.$piece->id],
+    ]);
+    $this->get(route('content', ['bulan' => '2026-10']))->assertInertia(fn ($page) => $page
+        ->where("commentActivity.{$piece->id}.unread", [$legacy->id]));
 });
 
 it('tells the team when a piece moves along the flow', function () {
@@ -95,6 +154,44 @@ it('shares the bell with every page and marks reads', function () {
     $this->post(route('notifications.read-all'))->assertRedirect();
 
     expect($this->teammate->unreadNotifications()->count())->toBe(0);
+});
+
+it('loads older and unread notifications for the signed-in user including ties', function () {
+    $create = function (User $recipient, int $minutes, bool $read) {
+        $notice = $recipient->notifications()->create([
+            'id' => (string) Str::uuid(),
+            'type' => ContentCommentAdded::class,
+            'data' => ['kind' => 'komentar', 'title' => 'Ulasan', 'body' => 'Revisi', 'url' => '/content'],
+            'created_at' => now()->subMinutes($minutes),
+            'read_at' => $read ? now() : null,
+        ]);
+
+        return $notice->id;
+    };
+    $foreign = $create($this->teammate, 0, false);
+    $unread = $create($this->actor, 90, false);
+    foreach (range(1, 17) as $n) {
+        $create($this->actor, 15, true);
+    }
+
+    $first = $this->getJson(route('notifications.feed'))->assertOk()->assertJsonCount(15, 'items');
+    $cursor = $first->json('next');
+    $next = $this->getJson(route('notifications.feed', ['cursor' => $cursor]))
+        ->assertOk()->assertJsonCount(3, 'items')->assertJsonPath('next', null);
+    $ids = array_column([...$first->json('items'), ...$next->json('items')], 'id');
+    expect(array_unique($ids))->toHaveCount(18)->not->toContain($foreign);
+    $this->getJson(route('notifications.feed', ['unread' => 1]))
+        ->assertOk()->assertJsonCount(1, 'items')->assertJsonPath('items.0.id', $unread);
+    $this->post(route('notifications.read-all'))->assertRedirect();
+    $this->getJson(route('notifications.feed', ['unread' => 1]))->assertJsonCount(0, 'items');
+    expect($this->teammate->unreadNotifications()->count())->toBe(1);
+});
+
+it('rejects incomplete notification cursors without breaking the shared bell', function () {
+    $invalid = (new Cursor(['id' => 'missing-date']))->encode();
+    $this->getJson(route('notifications.feed', ['cursor' => $invalid]))
+        ->assertUnprocessable()->assertJsonValidationErrors('cursor');
+    $this->getJson(route('notifications.feed', ['notification_cursor' => $invalid]))->assertOk();
 });
 
 it('will not mark somebody else\'s notification', function () {

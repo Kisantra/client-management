@@ -10,6 +10,7 @@ use App\Models\LetterTemplate;
 use App\Models\RequestedDocumentType;
 use App\Support\LetterNumber;
 use App\Support\LetterRenderer;
+use App\Support\Pipeline;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -111,7 +112,7 @@ class LetterController extends Controller
                     'id' => $lead->id,
                     'name' => $lead->displayName(),
                     'pic' => $lead->pic,
-                    'service' => $lead->service,
+                    'service' => $lead->serviceSummary(),
                     'stage' => $lead->stage,
                 ])
                 ->all(),
@@ -266,8 +267,10 @@ class LetterController extends Controller
             ->limit(200)
             ->pluck('project');
 
-        return collect([$lead->service])
-            ->merge(config('pipeline.services', []))
+        return collect($lead->serviceChoices())->flatten()
+            ->push($lead->service)
+            ->merge(Pipeline::services())
+            ->merge(collect(Pipeline::serviceCatalog())->flatten())
             ->merge($used)
             ->map(fn ($name) => trim((string) $name))
             ->filter()
@@ -304,6 +307,7 @@ class LetterController extends Controller
             'issuedAt' => $letter->issued_at?->toDateString(),
             'author' => $letter->creator?->name,
             'canDelete' => $letter->canBeDeleted(),
+            'advancesLead' => $letter->nextLeadStage() !== null,
             'template' => [
                 'id' => $letter->template->id,
                 'name' => $letter->template->name,

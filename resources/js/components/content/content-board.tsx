@@ -1,4 +1,4 @@
-import { Link, router } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import type { InertiaLinkProps } from '@inertiajs/react';
 import { Check, MoreHorizontal } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -20,10 +20,12 @@ import type { ContentRow, ContentStatus } from '@/data/content';
 import { shortDayLabel, timeLabel } from '@/data/content';
 import type { ChannelKey } from '@/data/dashboard';
 import { useContentPlan } from '@/hooks/use-content-plan';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { show as contentShow } from '@/routes/content';
 import { store as setField } from '@/routes/content/field';
 import { store as moveStatus } from '@/routes/content/status';
+import type { SharedProps } from '@/types/shared';
 
 type Href = NonNullable<InertiaLinkProps['href']>;
 
@@ -95,6 +97,7 @@ export function ContentBoard({
     owners: string[];
     hrefFor: (id: number) => Href;
 }) {
+    const can = usePermissions();
     const plan = useContentPlan();
     const [carried, setCarried] = useState<Carried | null>(null);
     const [over, setOver] = useState<string | null>(null);
@@ -107,8 +110,18 @@ export function ContentBoard({
     /** Set for the click that follows a drag, so the card does not also open. */
     const dragged = useRef(false);
 
+    const team = usePage<SharedProps>().props.team ?? [];
     const columns = buildColumns(items, group, plan, owners);
-    const movable = group !== 'channel';
+    // Existing content stays visible in an inactive owner's column.
+    const inactive = new Set(
+        group === 'pj'
+            ? team
+                  .filter((member) => !member.assignable)
+                  .map((member) => member.name)
+            : [],
+    );
+    const destinations = columns.filter((column) => !inactive.has(column.key));
+    const movable = group !== 'channel' && can('content');
 
     const move = (item: ContentRow, to: string) => {
         if (group === 'status') {
@@ -307,7 +320,11 @@ export function ContentBoard({
                         return (
                             <section
                                 key={column.key}
-                                data-column={movable ? column.key : undefined}
+                                data-column={
+                                    movable && !inactive.has(column.key)
+                                        ? column.key
+                                        : undefined
+                                }
                                 aria-label={`${column.label}, ${column.rows.length} konten`}
                                 className={cn(
                                     'flex w-[min(17.5rem,100vw-3.5rem)] shrink-0 snap-start flex-col rounded-xl transition-colors duration-150',
@@ -341,6 +358,8 @@ export function ContentBoard({
 
                                     <span className="min-w-0 flex-1 truncate text-sm font-extrabold tracking-[-0.01em]">
                                         {column.label}
+                                        {inactive.has(column.key) &&
+                                            ' (nonaktif)'}
                                     </span>
 
                                     <span
@@ -400,7 +419,7 @@ export function ContentBoard({
                                                         dragged.current = false;
                                                     }
                                                 }}
-                                                columns={columns}
+                                                columns={destinations}
                                                 onMove={move}
                                             />
                                         ),

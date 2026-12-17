@@ -1,11 +1,12 @@
 import { LeadForm } from '@/components/leads/lead-form';
 import type { ContentOption } from '@/components/leads/lead-form';
+import type { ServiceChoices } from '@/data/leads';
 import { clients, leads, letters } from '@/routes';
 import { create as leadsCreate } from '@/routes/leads';
 import { create as lettersCreate } from '@/routes/letters';
 
 type Props = {
-    services: string[];
+    services: ServiceChoices;
     contents: Record<string, ContentOption[]>;
     /** The stage the form opens on: 'client' when it comes from the Client page. */
     stage: string;

@@ -3,6 +3,7 @@ import { Check, ExternalLink, RotateCcw, Send } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { Handoff } from '@/data/leads';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { store as sendHandoff } from '@/routes/leads/handoff';
 
@@ -47,6 +48,7 @@ export function HandoffPanel({
     /** Signed and still on, so Project Management should be holding it. */
     signed: boolean;
 }) {
+    const can = usePermissions();
     const [sending, setSending] = useState(false);
 
     const send = () =>
@@ -100,7 +102,8 @@ export function HandoffPanel({
             </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2.5">
-                {handoff === null || handoff.status === 'gagal' ? (
+                {can('leads') &&
+                (handoff === null || handoff.status === 'gagal') ? (
                     <Button
                         size="sm"
                         variant={handoff ? 'outline' : 'default'}

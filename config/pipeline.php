@@ -70,15 +70,25 @@ return [
     /* How a follow-up is made. Kept here so the form and the rule agree. */
     'follow_up_via' => ['WhatsApp', 'Telepon', 'Email', 'Kunjungan', 'Meeting online'],
 
+    // The four main services and the optional choices offered under each one.
     'services' => [
-        'PPh Badan',
-        'PPN',
-        'Payroll & PPh 21',
-        'Tax Planning',
-        'Audit Internal',
-        'Pendirian PT',
-        'Restitusi Pajak',
-        'Konsultasi Umum',
+        'Legal' => [
+            'Pendirian PT', 'Pendirian CV', 'Perizinan Usaha', 'Perubahan Akta',
+            'Pendaftaran Merek', 'Penyusunan Kontrak',
+        ],
+        'Digital Marketing' => [
+            'Kelola Media Sosial', 'Produksi Konten', 'Meta Ads', 'Google Ads',
+            'SEO', 'Branding',
+        ],
+        'Sistem Digital' => [
+            'Sistem Finance', 'Sistem Marketing', 'Sistem Attendance',
+            'Sistem Project Management',
+        ],
+        'Pajak' => [
+            'PPh Badan', 'PPN', 'Payroll & PPh 21', 'Tax Planning',
+            'Audit Internal', 'Restitusi Pajak', 'Konsultasi Umum', 'SP2DK',
+            'Pendampingan pemeriksaan pajak', 'SPT Tahunan',
+        ],
     ],
 
 ];

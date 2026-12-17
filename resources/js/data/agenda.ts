@@ -3,6 +3,18 @@ import type { ChannelKey } from '@/data/dashboard';
 export type TaskKind = 'task' | 'content' | 'followup';
 export type AgendaTab = 'today' | 'late' | 'upcoming' | 'done';
 
+export type Progress = 'todo' | 'doing' | 'done';
+export type Deadline = 'all' | 'today' | 'late' | 'upcoming';
+
+export type TaskColumn = {
+    key: Progress;
+    label: string;
+    count: number;
+    page: number;
+    last: number;
+    items: AgendaItem[];
+};
+
 export type AgendaItem = {
     kind: TaskKind;
     id: number;
@@ -12,15 +24,22 @@ export type AgendaItem = {
     due: string;
     time: string | null;
     done: boolean;
+    inProgress: boolean;
+    links?: Partial<Record<ChannelKey, string>>;
     detail: string | null;
     note: string | null;
     leadId: number | null;
     assignee: number | null;
+    destinations: Progress[];
     editable: boolean;
     deletable: boolean;
 };
 
 export type Agenda = {
+    board: {
+        columns: TaskColumn[];
+        due: Deadline;
+    } | null;
     today: string;
     hour: number;
     scope: 'team' | 'mine';

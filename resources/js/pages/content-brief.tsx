@@ -16,6 +16,7 @@ import {
     CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import { dayLabel } from '@/data/content';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { content as contentIndex } from '@/routes';
 import { brief as briefRoute, ideas as ideasIndex } from '@/routes/content';
@@ -302,6 +303,8 @@ function Ideas({
     onTake: (idea: Idea) => void;
     takingId: number | null;
 }) {
+    const can = usePermissions();
+
     return (
         <section className="min-w-0 rounded-xl border border-border bg-card shadow-lift">
             <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border px-5 py-3.5">
@@ -379,23 +382,25 @@ function Ideas({
                                             </span>
                                         </Link>
                                     ) : (
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() => onTake(idea)}
-                                            disabled={takingId === idea.id}
-                                            aria-label={`Jadikan ide: ${idea.title}`}
-                                        >
-                                            <Lightbulb
-                                                strokeWidth={2}
-                                                aria-hidden
-                                            />
-                                            <span className="hidden sm:inline">
-                                                {takingId === idea.id
-                                                    ? 'Menyimpan…'
-                                                    : 'Jadikan ide'}
-                                            </span>
-                                        </Button>
+                                        can('content') && (
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() => onTake(idea)}
+                                                disabled={takingId === idea.id}
+                                                aria-label={`Jadikan ide: ${idea.title}`}
+                                            >
+                                                <Lightbulb
+                                                    strokeWidth={2}
+                                                    aria-hidden
+                                                />
+                                                <span className="hidden sm:inline">
+                                                    {takingId === idea.id
+                                                        ? 'Menyimpan…'
+                                                        : 'Jadikan ide'}
+                                                </span>
+                                            </Button>
+                                        )
                                     )}
                                 </div>
                             </div>

@@ -25,6 +25,7 @@ class ContentCommentAdded extends Notification
         public int $contentId,
         public string $contentTitle,
         public string $excerpt,
+        public ?int $commentId = null,
     ) {}
 
     /** @return array<int, string> */
@@ -33,11 +34,13 @@ class ContentCommentAdded extends Notification
         return ['database', 'broadcast'];
     }
 
-    /** @return array<string, string> */
+    /** @return array<string, string|int|null> */
     public function toArray(object $notifiable): array
     {
         return [
             'kind' => 'komentar',
+            'contentId' => $this->contentId,
+            'commentId' => $this->commentId,
             'title' => $this->actor.' menambahkan catatan review',
             'body' => $this->contentTitle.' — "'.$this->excerpt.'"',
             'url' => route('content', ['konten' => $this->contentId], false),

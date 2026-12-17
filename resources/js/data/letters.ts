@@ -121,8 +121,9 @@ export type LetterDetail = {
     issuedAt: string | null;
     author: string | null;
     canDelete: boolean;
+    advancesLead: boolean;
     template: { id: number; name: string; checklistAsAttachment: boolean };
-    client: { id: number; name: string; pic: string };
+    client: { id: number; name: string; pic: string | null };
 };
 
 /** The rendered page and its stylesheet, straight from the server. */
@@ -143,7 +144,7 @@ export type TemplateOption = {
 export type LeadOption = {
     id: number;
     name: string;
-    pic: string;
+    pic: string | null;
     service: string;
     stage: string;
 };

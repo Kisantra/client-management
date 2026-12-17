@@ -5,8 +5,14 @@ import { SortHead } from '@/components/sort-head';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { Client } from '@/data/clients';
 import { CHANNEL_LABELS } from '@/data/dashboard';
-import { contractLength, entryDate, shortRupiah } from '@/data/leads';
+import {
+    contractLength,
+    entryDate,
+    picAndService,
+    shortRupiah,
+} from '@/data/leads';
 import { useInitials } from '@/hooks/use-initials';
+import { usePermissions } from '@/hooks/use-permissions';
 import { rowLink } from '@/lib/row-link';
 import { cn } from '@/lib/utils';
 import { show as leadShow } from '@/routes/leads';
@@ -34,6 +40,7 @@ export function ClientsTable({
     onToggle,
     onToggleAll,
 }: Props) {
+    const can = usePermissions();
     const initials = useInitials();
 
     const pickable = rows.filter((client) => client.locked === null);
@@ -51,22 +58,24 @@ export function ClientsTable({
                     </caption>
                     <thead>
                         <tr className="group/head border-b border-border text-[0.6875rem] font-bold tracking-[0.08em] text-muted-foreground uppercase">
-                            <th scope="col" className="w-8 py-3 pr-3">
-                                <Checkbox
-                                    checked={
-                                        picked === 0
-                                            ? false
-                                            : picked === pickable.length
-                                              ? true
-                                              : 'indeterminate'
-                                    }
-                                    onCheckedChange={(checked) =>
-                                        onToggleAll(checked === true)
-                                    }
-                                    disabled={pickable.length === 0}
-                                    aria-label="Pilih semua client di halaman ini"
-                                />
-                            </th>
+                            {can('leads') && (
+                                <th scope="col" className="w-8 py-3 pr-3">
+                                    <Checkbox
+                                        checked={
+                                            picked === 0
+                                                ? false
+                                                : picked === pickable.length
+                                                  ? true
+                                                  : 'indeterminate'
+                                        }
+                                        onCheckedChange={(checked) =>
+                                            onToggleAll(checked === true)
+                                        }
+                                        disabled={pickable.length === 0}
+                                        aria-label="Pilih semua client di halaman ini"
+                                    />
+                                </th>
+                            )}
                             <SortHead
                                 label="Client"
                                 column="nama"
@@ -114,12 +123,14 @@ export function ClientsTable({
                                 )}
                             >
                                 <td className="w-8 pr-3">
-                                    <PickBox
-                                        client={client}
-                                        checked={selected.has(client.id)}
-                                        onToggle={onToggle}
-                                        className="py-3"
-                                    />
+                                    {can('leads') && (
+                                        <PickBox
+                                            client={client}
+                                            checked={selected.has(client.id)}
+                                            onToggle={onToggle}
+                                            className="py-3"
+                                        />
+                                    )}
                                 </td>
                                 <th
                                     scope="row"
@@ -132,8 +143,11 @@ export function ClientsTable({
                                     >
                                         {client.company}
                                     </Link>
-                                    <span className="block truncate text-xs text-muted-foreground">
-                                        {client.pic} · {client.service}
+                                    <span
+                                        title={picAndService(client)}
+                                        className="block truncate text-xs text-muted-foreground"
+                                    >
+                                        {picAndService(client)}
                                     </span>
                                     {/* Only the exception is marked: an active
                                         client is the normal state and says
@@ -215,12 +229,14 @@ export function ClientsTable({
                             selected.has(client.id) && 'bg-primary-soft/50',
                         )}
                     >
-                        <PickBox
-                            client={client}
-                            checked={selected.has(client.id)}
-                            onToggle={onToggle}
-                            className="self-stretch pr-3"
-                        />
+                        {can('leads') && (
+                            <PickBox
+                                client={client}
+                                checked={selected.has(client.id)}
+                                onToggle={onToggle}
+                                className="self-stretch pr-3"
+                            />
+                        )}
                         <Link
                             href={leadShow(client.id)}
                             prefetch

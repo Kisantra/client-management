@@ -6,6 +6,7 @@ use App\Models\Content;
 use App\Models\User;
 use App\Notifications\ContentStatusChanged;
 use App\Support\ContentPlan;
+use App\Support\RolePermissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -68,7 +69,8 @@ class ContentStatusController extends Controller
 
         // Everyone but the mover hears it, live, through Reverb.
         Notification::send(
-            User::where('id', '!=', $request->user()->id)->get(),
+            User::where('is_active', true)->where('id', '!=', $request->user()->id)->get()
+                ->filter(fn (User $user) => (RolePermissions::forUser($user)['content'] ?? 'off') !== 'off'),
             new ContentStatusChanged(
                 $request->user()->name,
                 $content->id,

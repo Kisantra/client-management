@@ -1,0 +1,71 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Models\Letter;
+use App\Support\RolePermissions;
+use Closure;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
+
+class AuthorizeCrmAction
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        if ($this->allows($request)) {
+            return $next($request);
+        }
+
+        abort_unless($request->hasHeader('X-Inertia'), 403);
+        $message = 'Role kamu tidak memiliki izin untuk tindakan ini.';
+        Inertia::flash('toast', ['type' => 'error', 'message' => $message]);
+
+        return ($request->isMethodSafe() ? to_route('dashboard') : back())->withErrors(['permission' => $message]);
+    }
+
+    private function allows(Request $request): bool
+    {
+        if ($request->routeIs('team.permissions.update')) {
+            return $request->user()->is_active && $request->user()->access_role === 'admin';
+        }
+        if ($request->routeIs('dashboard', 'install.qr')) {
+            return true;
+        }
+
+        $prefix = explode('.', $request->route()->getName())[0];
+        $module = match ($prefix) {
+            'clients' => 'leads',
+            'notifications' => 'content',
+            'report' => 'reports',
+            default => $prefix,
+        };
+        if (! RolePermissions::visible($module)) {
+            return false;
+        }
+
+        // These endpoints only read notifications or prepare a requested video for playback.
+        if ($request->routeIs('notifications.*', 'performance.video')) {
+            return true;
+        }
+        if ($request->routeIs('report.performance*') && ! RolePermissions::visible('performance')) {
+            return false;
+        }
+        if ($request->routeIs('leads.store') && in_array($request->input('after'), ['penawaran', 'surat'], true)
+            && ! RolePermissions::manages('letters')) {
+            return false;
+        }
+        if ($request->routeIs('letters.issue.store') && ! RolePermissions::manages('leads')) {
+            $letter = $request->route('letter');
+            if ($letter instanceof Letter && $letter->nextLeadStage()) {
+                return false;
+            }
+        }
+
+        $write = ! $request->isMethodSafe() || $request->routeIs(
+            '*.create', '*.edit', 'letters.templates', 'letters.settings', 'report.export', 'report.performance.pdf',
+        );
+
+        return ! $write || RolePermissions::manages($module);
+    }
+}
