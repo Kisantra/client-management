@@ -122,6 +122,17 @@ it('sends a person by name, not as "Perorangan"', function () {
         && $request['client_type'] === 'Pribadi');
 });
 
+it('leaves the client type unset when the entity is unknown', function () {
+    pmAccepts();
+    $lead = signable(['entity' => null, 'company' => 'Rumah Mentari']);
+
+    moveTo($lead, 'deal');
+
+    Http::assertSent(fn (Request $request) => $request['name'] === 'Rumah Mentari'
+        && $request['entity'] === null
+        && $request['client_type'] === null);
+});
+
 it('does not resend when a signed lead moves from Deal to Client aktif', function () {
     pmAccepts();
     $lead = signable();

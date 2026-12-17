@@ -23,6 +23,7 @@ import type {
 } from '@/data/clients';
 import type { ChannelKey } from '@/data/dashboard';
 import { rupiah } from '@/data/leads';
+import { usePermissions } from '@/hooks/use-permissions';
 import { clients } from '@/routes';
 import { destroy as clientsDestroy } from '@/routes/clients';
 import { create as leadsCreate } from '@/routes/leads';
@@ -106,6 +107,7 @@ export default function Clients({
     services,
     rows,
 }: Props) {
+    const can = usePermissions();
     /** The one control that types faster than the server can answer. */
     const [query, setQuery] = useState(filters.q);
     const typing = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -280,12 +282,14 @@ export default function Clients({
                             }
                         />
 
-                        <Button size="lg" className="shadow-teal" asChild>
-                            <Link href={addClient}>
-                                <Plus strokeWidth={2} aria-hidden />
-                                Tambah Client
-                            </Link>
-                        </Button>
+                        {can('leads') && (
+                            <Button size="lg" className="shadow-teal" asChild>
+                                <Link href={addClient}>
+                                    <Plus strokeWidth={2} aria-hidden />
+                                    Tambah Client
+                                </Link>
+                            </Button>
+                        )}
                     </div>
                 </div>
 
@@ -565,6 +569,8 @@ export default function Clients({
 }
 
 function NoClients() {
+    const can = usePermissions();
+
     return (
         <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
             <span className="grid size-11 place-items-center rounded-lg bg-primary-soft text-primary-deep">
@@ -576,12 +582,14 @@ function NoClients() {
                 aktif. Client yang sudah berjalan sebelum sistem ini dipakai
                 bisa ditambahkan langsung.
             </p>
-            <Button className="mt-1 shadow-teal" asChild>
-                <Link href={addClient}>
-                    <Plus strokeWidth={2} aria-hidden />
-                    Tambah Client
-                </Link>
-            </Button>
+            {can('leads') && (
+                <Button className="mt-1 shadow-teal" asChild>
+                    <Link href={addClient}>
+                        <Plus strokeWidth={2} aria-hidden />
+                        Tambah Client
+                    </Link>
+                </Button>
+            )}
         </div>
     );
 }

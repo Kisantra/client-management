@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Lead;
 use App\Models\LeadStageEvent;
 use App\Support\Pipeline;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Inertia\Inertia;
 
 /**
  * Stopping a lead, and starting it again.
@@ -19,7 +21,7 @@ use Illuminate\Validation\Rule;
  */
 class LeadClosureController extends Controller
 {
-    public function store(Request $request, Lead $lead)
+    public function store(Request $request, Lead $lead): RedirectResponse
     {
         abort_if($lead->isClosed(), 409);
 
@@ -43,23 +45,40 @@ class LeadClosureController extends Controller
             Pipeline::closeReasonLabel($validated['reason'])
                 .' · terakhir di tahap '.Pipeline::label($lead->stage).'.',
         );
+        Inertia::flash('undoLeadClosure', $lead->id);
 
         return back();
     }
 
-    public function destroy(Request $request, Lead $lead)
+    public function destroy(Request $request, Lead $lead): RedirectResponse
     {
-        abort_unless($lead->isClosed(), 409);
+        $restored = DB::transaction(function () use ($lead, $request) {
+            // Two team members can reopen the same archived row at once.
+            $record = Lead::query()->lockForUpdate()->findOrFail($lead->id);
+            if (! $record->isClosed()) {
+                return null;
+            }
 
-        $was = Pipeline::closeReasonLabel($lead->closed_reason);
+            $reason = Pipeline::closeReasonLabel($record->closed_reason);
+            $date = null;
+            if ($record->closed_at) {
+                $closedAt = Carbon::parse($record->closed_at);
+                $closedAt->locale('id');
+                $date = $closedAt->translatedFormat('j F Y');
+            }
+            $history = 'Dibuka lagi. Sebelumnya ditutup'
+                .($date ? ' pada '.$date : '')
+                .($reason ? ' karena '.mb_strtolower($reason) : '').'.';
+            if (filled($record->closed_note)) {
+                $history .= "\n".$record->closed_note;
+            }
 
-        DB::transaction(function () use ($lead, $request, $was) {
             /*
              | Reopening restarts the clock. A lead parked for three months was
              | not being ignored, so it must not come back already stalled — and
              | the stage gets a fresh entry so its history stays readable.
              */
-            $lead->update([
+            $record->update([
                 'status' => Lead::ACTIVE,
                 'closed_reason' => null,
                 'closed_note' => null,
@@ -68,22 +87,31 @@ class LeadClosureController extends Controller
             ]);
 
             LeadStageEvent::create([
-                'lead_id' => $lead->id,
-                'stage' => $lead->stage,
+                'lead_id' => $record->id,
+                'stage' => $record->stage,
                 'entered_at' => Carbon::today(),
             ]);
 
             // The only trace the closure leaves once its columns are cleared.
-            $lead->notes()->create([
+            $record->notes()->create([
                 'author' => $request->user()->name,
-                'body' => 'Dibuka lagi. Sebelumnya ditutup dengan alasan: '.strtolower((string) $was).'.',
+                'body' => $history,
             ]);
+
+            return $record;
         });
 
+        if (! $restored) {
+            $this->toast('Lead ini sudah aktif.', type: 'info');
+
+            return back();
+        }
+
         $this->toast(
-            $lead->displayName().' dibuka lagi',
-            'Kembali ke tahap '.Pipeline::label($lead->stage).', hitungan harinya mulai dari hari ini.',
+            $restored->displayName().' dibuka lagi',
+            'Kembali ke tahap '.Pipeline::label($restored->stage).'. Hitungan hari dimulai kembali.',
         );
+        Inertia::flash('restoredLead', $restored->id);
 
         return back();
     }

@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Support\ContentPlan;
+use App\Support\Team;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -26,7 +27,7 @@ class ContentRequest extends FormRequest
             'scheduled_time' => ['nullable', 'date_format:H:i'],
             'status' => ['required', Rule::in(ContentPlan::keys())],
             'published_at' => ['nullable', 'date'],
-            'owner' => ['nullable', 'string', 'max:80'],
+            'owner' => ['nullable', 'string', 'max:80', Team::availableOwner($this->route('content')?->owner)],
             'brief' => ['nullable', 'string', 'max:3000'],
             'reference_url' => ['nullable', 'url', 'max:2048'],
             'caption' => ['nullable', 'string', 'max:8000'],

@@ -1,7 +1,8 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Field } from '@/components/leads/form-field';
+import { AccessFields } from '@/components/team/access-fields';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -46,12 +47,12 @@ export function AddMemberDialog({
             open={invite !== null}
             onOpenChange={(open) => !open && onClose()}
         >
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="max-h-[90dvh] overflow-y-auto bg-card sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>Tambah Anggota</DialogTitle>
                     <DialogDescription>
                         Buatkan akun untuk rekan setim. Sampaikan sandinya
-                        langsung; ia bisa menggantinya sendiri di Pengaturan.
+                        langsung. Ia bisa menggantinya di Pengaturan.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -67,7 +68,9 @@ export function AddMemberDialog({
     );
 }
 
-type Errors = Partial<Record<'name' | 'email' | 'password' | 'role', string>>;
+type Errors = Partial<
+    Record<'name' | 'email' | 'password' | 'role' | 'access_role', string>
+>;
 
 function MemberForm({
     prefillName,
@@ -79,6 +82,10 @@ function MemberForm({
     const [name, setName] = useState(prefillName);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const { assignableRoles } = usePage<{ assignableRoles: string[] }>().props;
+    const [access, setAccess] = useState(
+        assignableRoles.includes('none') ? '' : assignableRoles[0],
+    );
     const [role, setRole] = useState('');
     const [errors, setErrors] = useState<Errors>({});
     const [saving, setSaving] = useState(false);
@@ -117,6 +124,7 @@ function MemberForm({
                 email: email.trim().toLowerCase(),
                 password,
                 role: role.trim(),
+                access_role: access || null,
             },
             {
                 preserveScroll: true,
@@ -188,24 +196,13 @@ function MemberForm({
                 />
             </Field>
 
-            <Field
-                id="member-role"
-                label="Peran"
-                optional
-                error={errors.role}
-                hint="Mis. Copywriter, Desainer, Editor video."
-            >
-                <Input
-                    id="member-role"
-                    value={role}
-                    onChange={(event) => setRole(event.target.value)}
-                    autoComplete="off"
-                    aria-invalid={Boolean(errors.role)}
-                    aria-describedby={
-                        errors.role ? 'member-role-error' : 'member-role-hint'
-                    }
-                />
-            </Field>
+            <AccessFields
+                role={role}
+                setRole={setRole}
+                access={access}
+                setAccess={setAccess}
+                errors={errors}
+            />
 
             <div className="mt-1 flex justify-end gap-2.5">
                 <Button type="button" variant="outline" onClick={onDone}>

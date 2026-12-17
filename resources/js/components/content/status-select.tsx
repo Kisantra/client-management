@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { ContentStatus } from '@/data/content';
 import { useContentPlan } from '@/hooks/use-content-plan';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { store as moveStatus } from '@/routes/content/status';
 
@@ -45,6 +46,7 @@ export function StatusSelect({
     /** Published needs a date and a link, so the panel above handles it. */
     onPublish: () => void;
 }) {
+    const can = usePermissions();
     const { statuses } = useContentPlan();
 
     const [moving, setMoving] = useState(false);
@@ -52,6 +54,19 @@ export function StatusSelect({
     const { landed, settled } = useLanded(status);
 
     const here = statuses.find((option) => option.key === status);
+
+    if (!can('content')) {
+        return (
+            <span
+                className={cn(
+                    'rounded-md px-2 py-1 text-xs font-bold',
+                    STATUS_CHIP[status],
+                )}
+            >
+                {here?.label ?? status}
+            </span>
+        );
+    }
 
     const move = (next: ContentStatus) => {
         if (next === status) {

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Activity;
+use App\Support\RolePermissions;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -35,6 +36,25 @@ class ActivityController extends Controller
         'semua' => null,
     ];
 
+    /** @return Builder<Activity> */
+    private function visibleEntries(): Builder
+    {
+        $modules = [
+            'leads' => ['lead', 'catatan', 'follow-up'],
+            'content' => ['konten', 'ide', 'komentar', 'tanggal-penting'],
+            'letters' => ['surat', 'template-surat', 'penanda-tangan'],
+            'team' => ['anggota'],
+        ];
+        $types = [];
+        foreach ($modules as $module => $subjects) {
+            if (RolePermissions::visible($module)) {
+                $types = [...$types, ...$subjects];
+            }
+        }
+
+        return Activity::query()->whereIn('subject_type', $types);
+    }
+
     public function __invoke(Request $request): Response
     {
         $filters = $this->filters($request);
@@ -54,7 +74,7 @@ class ActivityController extends Controller
             'summary' => $this->summary($filters),
             /* The people who have ever done anything, so the picker offers
                names that will actually return rows. */
-            'actors' => Activity::query()
+            'actors' => $this->visibleEntries()
                 ->select('actor')
                 ->distinct()
                 ->orderBy('actor')
@@ -93,7 +113,7 @@ class ActivityController extends Controller
     {
         $days = self::PERIODS[$filters['periode']];
 
-        return Activity::query()
+        return $this->visibleEntries()
             ->when($filters['siapa'] !== 'semua', fn (Builder $q) => $q->where('actor', $filters['siapa']))
             ->when($filters['jenis'] !== 'semua', fn (Builder $q) => $q->where('subject_type', $filters['jenis']))
             ->when($filters['aksi'] !== 'semua', fn (Builder $q) => $q->where('action', $filters['aksi']))
@@ -178,7 +198,7 @@ class ActivityController extends Controller
             'anggota' => 'Anggota',
         ];
 
-        $counts = Activity::query()
+        $counts = $this->visibleEntries()
             ->toBase()
             ->selectRaw('subject_type, count(*) as total')
             ->groupBy('subject_type')

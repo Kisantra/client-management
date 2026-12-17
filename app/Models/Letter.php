@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\RecordsActivity;
+use App\Support\Pipeline;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -253,6 +254,17 @@ class Letter extends Model
     public function scopeStatus(Builder $query, ?string $status): Builder
     {
         return $status ? $query->where('status', $status) : $query;
+    }
+
+    /** The lead transition and attached PDF are part of issuing this draft. */
+    public function nextLeadStage(): ?string
+    {
+        $target = $this->template->stage_on_issue;
+        if (! $this->isDraft() || ! in_array($target, Pipeline::keys(), true) || $this->lead->isClosed()) {
+            return null;
+        }
+
+        return Pipeline::index($this->lead->stage) < Pipeline::index($target) ? $target : null;
     }
 
     public function isDraft(): bool

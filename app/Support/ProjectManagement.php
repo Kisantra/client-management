@@ -87,7 +87,7 @@ class ProjectManagement
             // "Perorangan Budi Santoso" reads as a typo; a person is just their name.
             'name' => $personal ? $lead->company : $lead->displayName(),
             'entity' => $lead->entity,
-            'client_type' => $personal ? 'Pribadi' : 'Badan',
+            'client_type' => $lead->entity ? ($personal ? 'Pribadi' : 'Badan') : null,
             'npwp' => $lead->npwp ?: null,
             'email' => $lead->email ?: null,
             'address' => collect([$lead->address, $lead->city])->filter()->implode(', ') ?: null,
@@ -97,7 +97,7 @@ class ProjectManagement
                 'phone' => $lead->phone ?: null,
                 'email' => $lead->email ?: null,
             ],
-            'service' => $lead->service,
+            'service' => $lead->serviceSummary(),
             'value' => $lead->value,
             'marketing_owner' => $lead->owner ?: null,
             'deal_at' => self::dealDate($lead),

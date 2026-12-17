@@ -1,12 +1,14 @@
 import { MapPin } from 'lucide-react';
 import { lazy, Suspense, useSyncExternalStore } from 'react';
 import type { OfficePoint } from '@/components/leads/office-coordinates';
+import type { OfficePrecision } from '@/data/leads';
 import { cn } from '@/lib/utils';
 
 export type OfficeMapProps = {
     point: OfficePoint;
     onChange: (point: OfficePoint) => void;
     recenter?: boolean;
+    precision?: OfficePrecision;
     /** Detail view: the pin is shown, not edited. */
     readOnly?: boolean;
     className?: string;
@@ -61,7 +63,7 @@ function MapFrame({
             <div
                 className={cn(
                     'grid place-items-center overflow-hidden rounded-lg border border-border bg-neutral-soft/60',
-                    readOnly ? 'h-56' : 'h-72 sm:h-[28rem]',
+                    readOnly ? 'h-56' : 'h-80 sm:h-[24rem]',
                 )}
                 aria-busy
                 aria-label="Peta sedang dimuat"

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Content;
 use App\Models\Lead;
 use App\Models\User;
+use App\Support\RolePermissions;
 use App\Support\Team;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -39,7 +40,7 @@ class TeamController extends Controller
          | SQLite compares these dates as text, where BETWEEN loses the last
          | day to the time suffix.
          */
-        $loads = Content::query()
+        $loads = ! RolePermissions::visible('content') ? collect() : Content::query()
             ->toBase()
             ->selectRaw("COALESCE(owner, '') as owner")
             ->selectRaw('COUNT(*) as total')
@@ -60,7 +61,7 @@ class TeamController extends Controller
 
         $accounts = User::query()->orderBy('name')->get()->keyBy('name');
 
-        $leads = Lead::query()
+        $leads = ! RolePermissions::visible('leads') ? collect() : Lead::query()
             ->toBase()
             ->whereNotNull('owner')
             ->where('owner', '!=', '')
@@ -88,6 +89,8 @@ class TeamController extends Controller
                     'isYou' => $account !== null && $request->user()->is($account),
                     'email' => $account?->email,
                     'role' => $account?->role,
+                    'accessRole' => $account?->access_role,
+                    'isActive' => $account?->is_active,
                     'joinedAt' => $account?->created_at?->toDateString(),
                     'draft' => (int) ($load->draft ?? 0),
                     'review' => (int) ($load->review ?? 0),
@@ -110,10 +113,19 @@ class TeamController extends Controller
 
         return Inertia::render('team', [
             'members' => $members,
+            'accessRoles' => User::ACCESS_ROLES,
+            'canManage' => $request->user()->canManageTeam(),
+            'assignableRoles' => array_values(array_filter(array_keys(RolePermissions::LABELS),
+                fn ($role) => RolePermissions::canDelegate($request->user(), $role))),
+            'rolePermissions' => $request->user()->access_role === 'admin' ? [
+                'modules' => RolePermissions::MODULES,
+                'roles' => RolePermissions::matrix(),
+                'labels' => RolePermissions::LABELS,
+            ] : null,
             'totals' => [
                 'members' => $names->count(),
                 'accounts' => $accounts->count(),
-                'active' => (int) $loads->sum(fn (object $load) => $load->draft + $load->review + $load->approved),
+                'active' => (int) ($loads->sum('draft') + $loads->sum('review') + $loads->sum('approved')),
                 'late' => (int) $loads->sum('late'),
                 'week' => (int) $loads->sum('this_week'),
                 'publishedMonth' => (int) $loads->sum('published_month'),
@@ -131,20 +143,24 @@ class TeamController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100', 'unique:users,name'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8'],
             'role' => ['nullable', 'string', 'max:60'],
+            'access_role' => ['nullable', 'string', Rule::in(array_keys(User::ACCESS_ROLES))],
         ], [
+            'access_role.in' => 'Pilih role akses yang tersedia.',
             'name.required' => 'Nama anggota wajib diisi.',
             'name.unique' => 'Sudah ada anggota dengan nama ini.',
             'email.required' => 'Email untuk masuk wajib diisi.',
             'email.unique' => 'Email ini sudah dipakai akun lain.',
             'password.min' => 'Sandi minimal 8 karakter.',
         ]);
+
+        abort_unless(RolePermissions::canDelegate($request->user(), $validated['access_role'] ?? null), 403);
 
         $user = User::create([
             'name' => $validated['name'],
@@ -159,6 +175,7 @@ class TeamController extends Controller
          */
         $user->forceFill([
             'role' => trim((string) ($validated['role'] ?? '')) ?: null,
+            'access_role' => $validated['access_role'] ?? null,
             'email_verified_at' => now(),
         ])->save();
 
@@ -181,7 +198,9 @@ class TeamController extends Controller
             'email' => ['sometimes', 'required', 'string', 'lowercase', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'password' => ['nullable', 'string', 'min:8'],
             'role' => ['nullable', 'string', 'max:60'],
+            'access_role' => ['nullable', 'string', Rule::in(array_keys(User::ACCESS_ROLES))],
         ], [
+            'access_role.in' => 'Pilih role akses yang tersedia.',
             'name.required' => 'Nama anggota wajib diisi.',
             'name.max' => 'Nama maksimal 80 karakter.',
             'name.unique' => 'Sudah ada akun lain dengan nama ini.',
@@ -189,8 +208,13 @@ class TeamController extends Controller
             'email.email' => 'Alamat email tidak valid.',
             'email.unique' => 'Email ini sudah dipakai akun lain.',
             'password.min' => 'Sandi minimal 8 karakter.',
-            'role.max' => 'Peran maksimal 60 karakter.',
+            'role.max' => 'Jabatan maksimal 60 karakter.',
         ]);
+
+        abort_unless(RolePermissions::canDelegate($request->user(), $user->access_role), 403);
+        if (array_key_exists('access_role', $validated)) {
+            abort_unless(RolePermissions::canDelegate($request->user(), $validated['access_role']), 403);
+        }
 
         /* A role-only patch keeps its old toast, so setting a role still
            reads as setting a role. */
@@ -200,7 +224,7 @@ class TeamController extends Controller
 
             $this->toast(
                 $role === null
-                    ? 'Peran '.$user->name.' dikosongkan'
+                    ? 'Jabatan '.$user->name.' dikosongkan'
                     : $user->name.' tercatat sebagai '.$role,
             );
 
@@ -220,6 +244,13 @@ class TeamController extends Controller
                 $user->role = trim((string) ($validated['role'] ?? '')) ?: null;
             }
 
+            if (array_key_exists('access_role', $validated)) {
+                if ($validated['access_role'] !== $user->access_role) {
+                    Team::ensureManagerRemains($user, 'access_role');
+                }
+                $user->access_role = $validated['access_role'];
+            }
+
             if (filled($validated['password'] ?? null)) {
                 $user->password = $validated['password'];
             }
@@ -234,12 +265,48 @@ class TeamController extends Controller
         return back();
     }
 
+    public function status(Request $request, User $user): RedirectResponse
+    {
+        abort_unless(RolePermissions::canDelegate($request->user(), $user->access_role), 403);
+        $request->validate(['is_active' => ['required', 'boolean']]);
+        $active = $request->boolean('is_active');
+
+        if (! $active && $request->user()->is($user)) {
+            throw ValidationException::withMessages(['is_active' => 'Kamu tidak bisa menonaktifkan akun sendiri.']);
+        }
+
+        DB::transaction(function () use ($user, $active) {
+            if (! $active) {
+                Team::ensureManagerRemains($user, 'is_active');
+            }
+            $account = User::query()->lockForUpdate()->findOrFail($user->id);
+            if ($account->is_active === $active) {
+                return;
+            }
+
+            $account->is_active = $active;
+            if (! $active) {
+                $account->remember_token = null;
+                if (config('session.driver') === 'database') {
+                    DB::connection(config('session.connection'))->table(config('session.table'))
+                        ->where('user_id', $account->id)->delete();
+                }
+            }
+            $account->save();
+        });
+
+        $this->toast('Akun '.$user->name.($active ? ' diaktifkan kembali' : ' dinonaktifkan'));
+
+        return back();
+    }
+
     /**
      * An account, gone — and the work under its name handed to somebody,
      * cleared, or left under the name as a PJ without an account.
      */
     public function destroy(Request $request, User $user): RedirectResponse
     {
+        abort_unless(RolePermissions::canDelegate($request->user(), $user->access_role), 403);
         if ($request->user()->is($user)) {
             throw ValidationException::withMessages([
                 'member' => 'Akun yang sedang dipakai tidak bisa dihapus dari sini.',
@@ -254,6 +321,7 @@ class TeamController extends Controller
         $name = $user->name;
 
         $moved = DB::transaction(function () use ($user, $validated, $name) {
+            Team::ensureManagerRemains($user, 'member');
             $moved = match ($validated['handover']) {
                 'give' => Team::handOver($name, $validated['to']),
                 'clear' => Team::handOver($name, null),
@@ -285,7 +353,9 @@ class TeamController extends Controller
             'email' => ['nullable', 'required_with:password', 'string', 'lowercase', 'email', 'max:255', Rule::unique('users', 'email')],
             'password' => ['nullable', 'required_with:email', 'string', 'min:8'],
             'role' => ['nullable', 'string', 'max:60'],
+            'access_role' => ['nullable', 'string', Rule::in(array_keys(User::ACCESS_ROLES))],
         ], [
+            'access_role.in' => 'Pilih role akses yang tersedia.',
             'name.in' => 'Nama ini tidak ada di daftar PJ.',
             'to.required' => 'Nama anggota wajib diisi.',
             'to.max' => 'Nama maksimal 80 karakter.',
@@ -295,12 +365,16 @@ class TeamController extends Controller
             'email.unique' => 'Email ini sudah dipakai akun lain.',
             'password.required_with' => 'Isi sandi awal untuk membuat akunnya.',
             'password.min' => 'Sandi minimal 8 karakter.',
-            'role.max' => 'Peran maksimal 60 karakter.',
+            'role.max' => 'Jabatan maksimal 60 karakter.',
         ]);
 
         $from = $validated['name'];
         $to = trim($validated['to']);
         $email = $validated['email'] ?? null;
+
+        if (filled($email)) {
+            abort_unless(RolePermissions::canDelegate($request->user(), $validated['access_role'] ?? null), 403);
+        }
 
         [$moved, $user] = DB::transaction(function () use ($from, $to, $email, $validated) {
             $moved = Team::rename($from, $to);
@@ -319,6 +393,7 @@ class TeamController extends Controller
                teammate vouched for in person, verified from day one. */
             $user->forceFill([
                 'role' => trim((string) ($validated['role'] ?? '')) ?: null,
+                'access_role' => $validated['access_role'] ?? null,
                 'email_verified_at' => now(),
             ])->save();
 
@@ -359,7 +434,7 @@ class TeamController extends Controller
     /** @return array<int, string> Every roster name but this one. */
     private function others(string $name): array
     {
-        return array_values(array_filter(Team::roster(), fn (string $other) => $other !== $name));
+        return array_values(array_diff(Team::roster(), [$name], User::where('is_active', false)->pluck('name')->all()));
     }
 
     /** @return array<int, string> Roster names with no account behind them. */
@@ -394,7 +469,7 @@ class TeamController extends Controller
      * @param  array<string, mixed>  $validated
      * @param  array{content: int, leads: int}  $moved
      */
-    private function handedOver(array $validated, array $moved): ?string
+    private function handedOver(array $validated, array $moved): string
     {
         $count = $moved['content'].' konten dan '.$moved['leads'].' lead';
 

@@ -6,6 +6,7 @@ use App\Models\Lead;
 use App\Models\LeadFollowUp;
 use App\Support\DayAgenda;
 use App\Support\Pipeline;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -19,7 +20,7 @@ use Illuminate\Validation\Rule;
  */
 class LeadFollowUpController extends Controller
 {
-    public function store(Request $request, Lead $lead)
+    public function store(Request $request, Lead $lead): RedirectResponse
     {
         // Nothing is scheduled for a lead that has stopped.
         abort_if($lead->isClosed(), 409);
@@ -48,13 +49,23 @@ class LeadFollowUpController extends Controller
         return back();
     }
 
-    public function update(Request $request, Lead $lead, LeadFollowUp $followUp)
+    public function update(Request $request, Lead $lead, LeadFollowUp $followUp): RedirectResponse
     {
         abort_unless($followUp->lead_id === $lead->id, 404);
 
-        $done = $request->boolean('done');
-
-        $followUp->update(['done' => $done]);
+        if ($request->has('progress')) {
+            abort_if($lead->isClosed(), 409);
+            $move = DayAgenda::requestedProgress($request);
+            $done = $move === 'done';
+            $followUp->update([
+                'started_at' => $move === 'todo' ? null : ($followUp->started_at ?? now()),
+                'done' => $done,
+            ]);
+        } else {
+            $request->validate(['done' => ['required', 'boolean']]);
+            $done = $request->boolean('done');
+            $followUp->update(['done' => $done]);
+        }
 
         // A follow-up carried out is the freshest contact this lead has had.
         $today = DayAgenda::today();
@@ -62,12 +73,13 @@ class LeadFollowUpController extends Controller
             $lead->update(['last_contact_at' => $today]);
         }
 
-        $this->toast($done ? 'Follow-up ditandai selesai' : 'Follow-up dibuka lagi');
+        $this->toast(isset($move) ? 'Follow-up dipindahkan ke '.DayAgenda::COLUMNS[$move]
+            : ($done ? 'Follow-up ditandai selesai' : 'Follow-up dibuka lagi'));
 
         return back();
     }
 
-    public function destroy(Lead $lead, LeadFollowUp $followUp)
+    public function destroy(Lead $lead, LeadFollowUp $followUp): RedirectResponse
     {
         abort_unless($followUp->lead_id === $lead->id, 404);
 

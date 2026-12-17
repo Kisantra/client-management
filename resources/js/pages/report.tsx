@@ -27,6 +27,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { report as reportIndex } from '@/routes';
 import { exportMethod as reportExport } from '@/routes/report';
@@ -110,6 +111,7 @@ export default function ReportPage({
     patterns,
     generatedAt,
 }: Props) {
+    const can = usePermissions();
     const go = (query: Record<string, string>) =>
         router.get(
             reportIndex.url({ query }),
@@ -253,7 +255,7 @@ export default function ReportPage({
                             </button>
                         </div>
 
-                        <ExportMenu period={period} />
+                        {can('reports') && <ExportMenu period={period} />}
                     </div>
                 </div>
 

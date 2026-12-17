@@ -43,6 +43,7 @@ class Lead extends Model
             'contract_months' => 'integer',
             'office_lat' => 'float',
             'office_lng' => 'float',
+            'service_choices' => 'array',
         ];
     }
 
@@ -252,6 +253,13 @@ class Lead extends Model
         return $query->where('status', self::CLOSED);
     }
 
+    public function scopeMatchingService(Builder $query, string $like): Builder
+    {
+        // MySQL compares the JSON column case-sensitively, even on a case-insensitive table.
+        return $query->where('service', 'like', $like)
+            ->orWhereRaw('LOWER(CAST(service_choices AS CHAR)) LIKE ?', [mb_strtolower($like)]);
+    }
+
     /**
      * The row shape every list, board and card reads.
      *
@@ -268,7 +276,7 @@ class Lead extends Model
             'stage' => $this->stage,
             'channel' => $this->channel,
             'source' => $this->source ?: 'Tidak dicatat',
-            'service' => $this->service,
+            'service' => $this->serviceSummary(),
             'value' => $this->value,
             'daysInStage' => $this->daysInStage(),
             'daysSinceContact' => $this->daysSinceContact(),
@@ -280,6 +288,19 @@ class Lead extends Model
             'closedReason' => Pipeline::closeReasonLabel($this->closed_reason),
             'closedAt' => $this->closed_at?->toDateString(),
         ];
+    }
+
+    /** @return array<string, list<string>> */
+    public function serviceChoices(): array
+    {
+        return $this->service_choices
+            ? Pipeline::orderedChoices($this->service_choices)
+            : Pipeline::legacyService($this->service);
+    }
+
+    public function serviceSummary(): string
+    {
+        return $this->service_choices ? Pipeline::serviceSummary($this->service_choices) : $this->service;
     }
 
     public function activityType(): string

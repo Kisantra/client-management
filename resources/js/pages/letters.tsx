@@ -7,6 +7,7 @@ import { ListPager } from '@/components/list-pager';
 import { Button } from '@/components/ui/button';
 import { entryDate } from '@/data/leads';
 import type { LetterRow, LetterStatus } from '@/data/letters';
+import { usePermissions } from '@/hooks/use-permissions';
 import { rowLink } from '@/lib/row-link';
 import { letters } from '@/routes';
 import {
@@ -41,6 +42,7 @@ export default function LettersPage({
     rows,
     hasTemplates,
 }: Props) {
+    const can = usePermissions();
     const [query, setQuery] = useState(filters.q);
     const typing = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -116,31 +118,35 @@ export default function LettersPage({
                     </div>
 
                     <div className="flex w-full flex-wrap gap-2.5 sm:w-auto">
-                        <Button
-                            size="lg"
-                            variant="outline"
-                            className="flex-1 sm:flex-none"
-                            asChild
-                        >
-                            <Link href={templatesIndex()} prefetch>
-                                <Settings2 strokeWidth={2} aria-hidden />
-                                Template
-                            </Link>
-                        </Button>
-                        <Button
-                            size="lg"
-                            className="flex-1 shadow-teal sm:flex-none"
-                            asChild
-                        >
-                            <Link href={letterCreate()} prefetch>
-                                <Plus strokeWidth={2.5} aria-hidden />
-                                Buat surat
-                            </Link>
-                        </Button>
+                        {can('letters') && (
+                            <Button
+                                size="lg"
+                                variant="outline"
+                                className="flex-1 sm:flex-none"
+                                asChild
+                            >
+                                <Link href={templatesIndex()} prefetch>
+                                    <Settings2 strokeWidth={2} aria-hidden />
+                                    Template
+                                </Link>
+                            </Button>
+                        )}
+                        {can('letters') && (
+                            <Button
+                                size="lg"
+                                className="flex-1 shadow-teal sm:flex-none"
+                                asChild
+                            >
+                                <Link href={letterCreate()} prefetch>
+                                    <Plus strokeWidth={2.5} aria-hidden />
+                                    Buat surat
+                                </Link>
+                            </Button>
+                        )}
                     </div>
                 </div>
 
-                {hasTemplates ? null : (
+                {hasTemplates || !can('letters') ? null : (
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-primary-soft p-4">
                         <p className="text-[0.8438rem] leading-relaxed text-primary-deep">
                             <span className="font-bold">

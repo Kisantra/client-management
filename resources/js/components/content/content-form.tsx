@@ -141,9 +141,9 @@ export function ContentForm({
     /* The real team, shared on every page. A member who has since left still
        has to edit cleanly, so a value already on the piece is kept in the
        list even when it is no longer offered. */
-    const owners = (usePage<SharedProps>().props.team ?? []).map(
-        (member) => member.name,
-    );
+    const owners = (usePage<SharedProps>().props.team ?? [])
+        .filter((member) => member.assignable)
+        .map((member) => member.name);
 
     if (owner && !owners.includes(owner)) {
         owners.push(owner);

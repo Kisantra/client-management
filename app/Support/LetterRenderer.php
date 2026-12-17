@@ -253,7 +253,7 @@ class LetterRenderer
             'klien' => e($letter->clientName()),
             'klien_kapital' => e(mb_strtoupper($letter->clientName())),
             'pic' => e($lead->pic),
-            'layanan_lead' => e($lead->service),
+            'layanan_lead' => e($lead->serviceSummary()),
             'proyek' => filled($letter->project) ? e($letter->project) : '<span class="ltr-blank">…</span>',
             'nomor' => e($letter->number ?? '…'),
             'tanggal_surat' => e(self::date($letter->letter_date)),

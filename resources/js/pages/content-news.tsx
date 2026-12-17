@@ -20,6 +20,7 @@ import {
 import { dayLabel, toIso } from '@/data/content';
 import type { NewsRow } from '@/data/ideas';
 import { TODAY } from '@/data/leads';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { content as contentIndex } from '@/routes';
 import { ideas as ideasIndex, news as newsIndex } from '@/routes/content';
@@ -625,6 +626,12 @@ function Cover({
  * Once used it turns into a link to where the idea went.
  */
 function SaveIdea({ item, saving, onSave }: RowProps) {
+    const can = usePermissions();
+
+    if (!item.ideaId && !can('content')) {
+        return null;
+    }
+
     if (item.ideaId) {
         return (
             <Link

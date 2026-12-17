@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Support\DayAgenda;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -14,7 +15,10 @@ class TaskController extends Controller
 {
     public function index(Request $request): Response
     {
-        return Inertia::render('tasks', ['agenda' => DayAgenda::forUser($request, 15)]);
+        // Bookmarked agenda tabs still open the corresponding list.
+        $board = $request->query('view', $request->has('agenda') ? 'daftar' : 'papan') !== 'daftar';
+
+        return Inertia::render('tasks', ['agenda' => DayAgenda::forUser($request, 15, $board)]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -33,12 +37,19 @@ class TaskController extends Controller
     {
         $this->authorizeChange($request->user(), $task);
 
-        if ($request->has('done')) {
+        if ($request->has('progress')) {
+            $move = DayAgenda::requestedProgress($request);
+            $task->update([
+                'started_at' => $move === 'todo' ? null : ($task->started_at ?? now()),
+                'completed_at' => $move === 'done' ? ($task->completed_at ?? now()) : null,
+            ]);
+            $this->toast('Tugas dipindahkan ke '.DayAgenda::COLUMNS[$move]);
+        } elseif ($request->has('done')) {
             $request->validate(['done' => ['required', 'boolean']]);
             $task->update(['completed_at' => $request->boolean('done') ? ($task->completed_at ?? now()) : null]);
             $this->toast($task->completed_at ? 'Tugas selesai' : 'Tugas dibuka lagi');
         } else {
-            $task->update($this->fields($request));
+            $task->update($this->fields($request, $task));
             $this->toast('Tugas diperbarui');
         }
 
@@ -60,11 +71,13 @@ class TaskController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function fields(Request $request): array
+    private function fields(Request $request, ?Task $task = null): array
     {
         return $request->validate([
             'title' => ['required', 'string', 'max:180'],
-            'assigned_to' => ['required', 'integer', 'exists:users,id'],
+            'assigned_to' => ['required', 'integer', Rule::exists('users', 'id')
+                ->when($task === null || $request->integer('assigned_to') !== $task->assigned_to,
+                    fn ($rule) => $rule->where('is_active', true))],
             'due_on' => ['required', 'date_format:Y-m-d'],
             'due_time' => ['nullable', 'date_format:H:i'],
         ], [

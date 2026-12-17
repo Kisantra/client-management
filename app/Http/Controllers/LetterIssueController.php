@@ -45,6 +45,7 @@ class LetterIssueController extends Controller
         }
 
         $moved = DB::transaction(function () use ($letter, $request) {
+            $stage = $letter->nextLeadStage();
             LetterNumber::assign($letter);
 
             $letter->forceFill([
@@ -55,7 +56,7 @@ class LetterIssueController extends Controller
                 'issued_at' => now(),
             ])->save();
 
-            return $this->advanceLead($letter, $request->user()->name);
+            return $stage ? $this->advanceLead($letter, $request->user()->name, $stage) : null;
         });
 
         $this->toast(
@@ -94,20 +95,9 @@ class LetterIssueController extends Controller
      * and a closed lead is reopened by a person, not by a letter. Returns the
      * stage moved to, or null.
      */
-    private function advanceLead(Letter $letter, string $author): ?string
+    private function advanceLead(Letter $letter, string $author, string $target): string
     {
-        $target = $letter->template->stage_on_issue;
         $lead = $letter->lead;
-
-        if (
-            $target === null
-            || ! in_array($target, Pipeline::keys(), true)
-            || $lead->isClosed()
-            || Pipeline::index($lead->stage) >= Pipeline::index($target)
-        ) {
-            return null;
-        }
-
         $lead->update([
             'stage' => $target,
             'stage_changed_at' => Carbon::today(),

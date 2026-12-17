@@ -129,6 +129,20 @@ export function TaskEditor({
                                         <SelectValue placeholder="Pilih anggota tim" />
                                     </SelectTrigger>
                                     <SelectContent>
+                                        {item?.assignee &&
+                                            !agenda.members.some(
+                                                (member) =>
+                                                    member.id === item.assignee,
+                                            ) && (
+                                                <SelectItem
+                                                    value={String(
+                                                        item.assignee,
+                                                    )}
+                                                    disabled
+                                                >
+                                                    {item.owner} (nonaktif)
+                                                </SelectItem>
+                                            )}
                                         {agenda.members.map((member) => (
                                             <SelectItem
                                                 key={member.id}

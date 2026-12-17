@@ -63,7 +63,9 @@ export function RemoveMemberDialog({
                         key={`${shown.name}-${shown.userId ?? 'pj'}`}
                         member={shown}
                         others={members.filter(
-                            (other) => other.name !== shown.name,
+                            (other) =>
+                                other.name !== shown.name &&
+                                other.isActive !== false,
                         )}
                         onDone={onClose}
                     />

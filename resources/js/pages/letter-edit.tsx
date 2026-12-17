@@ -32,6 +32,7 @@ import type {
     Preview,
     SignerOption,
 } from '@/data/letters';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { letters } from '@/routes';
 import { show as leadShow } from '@/routes/leads';
@@ -97,7 +98,9 @@ export default function LetterEditPage({
     projects,
     documentTypes,
 }: Props) {
-    const editable = letter.status === 'draft';
+    const can = usePermissions();
+    const isDraft = letter.status === 'draft';
+    const editable = isDraft && can('letters');
 
     const [draft, setDraft] = useState<Draft>(() => ({
         subject: letter.subject,
@@ -208,7 +211,13 @@ export default function LetterEditPage({
         flush(run);
     };
 
-    const canIssue = editable && missing.length === 0 && save !== 'failed';
+    const needsLeadAccess = letter.advancesLead && !can('leads');
+    const canIssue =
+        !needsLeadAccess &&
+        isDraft &&
+        can('letters') &&
+        missing.length === 0 &&
+        save !== 'failed';
 
     return (
         <>
@@ -257,29 +266,42 @@ export default function LetterEditPage({
                     </div>
 
                     <div className="flex w-full flex-wrap gap-2.5 sm:w-auto">
-                        {editable ? (
+                        {isDraft ? (
                             <>
-                                {letter.canDelete ? (
-                                    <Button
-                                        size="lg"
-                                        variant="outline"
-                                        className="flex-1 sm:flex-none"
-                                        onClick={() => setConfirm('delete')}
-                                    >
-                                        <Trash2 strokeWidth={2} aria-hidden />
-                                        Hapus
-                                    </Button>
-                                ) : (
-                                    <Button
-                                        size="lg"
-                                        variant="outline"
-                                        className="flex-1 sm:flex-none"
-                                        onClick={() => setConfirm('cancel')}
-                                    >
-                                        <Ban strokeWidth={2} aria-hidden />
-                                        Batalkan
-                                    </Button>
-                                )}
+                                {' '}
+                                {letter.canDelete
+                                    ? editable && (
+                                          <Button
+                                              size="lg"
+                                              variant="outline"
+                                              className="flex-1 sm:flex-none"
+                                              onClick={() =>
+                                                  setConfirm('delete')
+                                              }
+                                          >
+                                              <Trash2
+                                                  strokeWidth={2}
+                                                  aria-hidden
+                                              />
+                                              Hapus
+                                          </Button>
+                                      )
+                                    : can('letters') && (
+                                          <Button
+                                              size="lg"
+                                              variant="outline"
+                                              className="flex-1 sm:flex-none"
+                                              onClick={() =>
+                                                  setConfirm('cancel')
+                                              }
+                                          >
+                                              <Ban
+                                                  strokeWidth={2}
+                                                  aria-hidden
+                                              />
+                                              Batalkan
+                                          </Button>
+                                      )}
                                 <Button
                                     size="lg"
                                     variant="outline"
@@ -302,24 +324,29 @@ export default function LetterEditPage({
                                         Lihat PDF
                                     </a>
                                 </Button>
-                                <Button
-                                    size="lg"
-                                    className="flex-1 shadow-teal sm:flex-none"
-                                    disabled={!canIssue || busy}
-                                    onClick={() => setConfirm('issue')}
-                                    title={
-                                        missing.length
-                                            ? `Lengkapi dulu: ${missing.join(', ')}`
-                                            : undefined
-                                    }
-                                >
-                                    <Send strokeWidth={2} aria-hidden />
-                                    Terbitkan
-                                </Button>
+                                {can('letters') && (
+                                    <Button
+                                        size="lg"
+                                        className="flex-1 shadow-teal sm:flex-none"
+                                        disabled={!canIssue || busy}
+                                        onClick={() => setConfirm('issue')}
+                                        title={
+                                            needsLeadAccess
+                                                ? 'Surat ini membutuhkan izin untuk memindahkan lead dan menambah lampiran.'
+                                                : missing.length
+                                                  ? `Lengkapi dulu: ${missing.join(', ')}`
+                                                  : undefined
+                                        }
+                                    >
+                                        <Send strokeWidth={2} aria-hidden />
+                                        Terbitkan
+                                    </Button>
+                                )}
                             </>
                         ) : (
                             <>
-                                {letter.status === 'terbit' ? (
+                                {letter.status === 'terbit' &&
+                                can('letters') ? (
                                     <>
                                         <Button
                                             size="lg"
@@ -390,7 +417,19 @@ export default function LetterEditPage({
                                 <h2 className="text-base font-extrabold tracking-[-0.02em]">
                                     Kepala surat
                                 </h2>
-                                <SaveBadge state={save} editable={editable} />
+                                {isDraft &&
+                                needsLeadAccess &&
+                                can('letters') ? (
+                                    <span className="text-xs text-muted-foreground">
+                                        Perlu izin edit lead dan lampiran untuk
+                                        menerbitkan surat ini.
+                                    </span>
+                                ) : (
+                                    <SaveBadge
+                                        state={save}
+                                        editable={editable}
+                                    />
+                                )}
                             </header>
 
                             <div className="grid gap-4 sm:grid-cols-2">

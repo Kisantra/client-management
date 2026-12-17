@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Who may be put down as PJ.
@@ -28,11 +29,11 @@ class Team
     private const SIGNED = ['lead_notes', 'content_status_events', 'content_ideas', 'content_comments'];
 
     /**
-     * @return array<int, array{name: string, hasAccount: bool, active: int}>
+     * @return array<int, array{name: string, hasAccount: bool, assignable: bool, active: int}>
      */
     public static function members(): array
     {
-        $accounts = User::query()->orderBy('name')->pluck('name');
+        $accounts = User::query()->orderBy('name')->pluck('is_active', 'name');
 
         /* How much unfinished content each name is holding — the one load
            figure the app can state truthfully today. There is no capacity to
@@ -46,18 +47,44 @@ class Team
             ->groupBy('owner')
             ->pluck('total', 'owner');
 
-        return self::names($accounts)
+        return self::names($accounts->keys())
             ->map(fn (string $name) => [
                 'name' => $name,
-                'hasAccount' => $accounts->contains($name),
-                'active' => (int) ($load[$name] ?? 0),
+                'hasAccount' => $accounts->has($name),
+                'assignable' => (bool) $accounts->get($name, true),
+                'active' => RolePermissions::visible('content') ? (int) ($load[$name] ?? 0) : 0,
             ])
             ->sortBy([['hasAccount', 'desc'], ['name', 'asc']])
             ->values()
             ->all();
     }
 
-    /** Every name the roster holds: accounts, and every PJ the work carries. @return array<int, string> */
+    /** Run inside the same transaction as a removal or role change. */
+    public static function ensureManagerRemains(User $target, string $field): void
+    {
+        $managers = User::query()->where('is_active', true)
+            ->where('access_role', 'admin')
+            ->orderBy('id')->lockForUpdate()->pluck('id');
+
+        if ($managers->count() === 1 && $managers->contains($target->id)) {
+            throw ValidationException::withMessages([
+                $field => 'Tetapkan Admin aktif lain terlebih dahulu agar hak akses tetap bisa dikelola.',
+            ]);
+        }
+    }
+
+    /** Keep historical assignments editable while refusing new work for inactive accounts. */
+    public static function availableOwner(?string $current = null): \Closure
+    {
+        return static function (string $attribute, mixed $value, \Closure $fail) use ($current): void {
+            if (is_string($value) && $value !== $current &&
+                User::where('name', $value)->where('is_active', false)->exists()) {
+                $fail('Akun ini nonaktif. Pilih penanggung jawab lain.');
+            }
+        };
+    }
+
+    /** @return array<int, string> */
     public static function roster(): array
     {
         return self::names(User::query()->pluck('name'))->all();

@@ -34,6 +34,7 @@ import type { ChannelKey } from '@/data/dashboard';
 import { asDate, longDate } from '@/data/leads';
 import { useContentPlan } from '@/hooks/use-content-plan';
 import { useInitials } from '@/hooks/use-initials';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types/shared';
 
@@ -69,6 +70,7 @@ const NEUTRAL_CHIP = 'bg-neutral-soft text-secondary-foreground';
  * team actually publishes at sit under the calendar as one press each.
  */
 export function ScheduleField({ content }: { content: ContentDetail }) {
+    const can = usePermissions();
     const { save, saving, failed, forget } = useFieldSave(content.id);
     const { landed, settled } = useLanded(
         `${content.scheduledFor}|${content.scheduledTime ?? ''}`,
@@ -97,7 +99,7 @@ export function ScheduleField({ content }: { content: ContentDetail }) {
                     <PopoverTrigger asChild>
                         <button
                             type="button"
-                            disabled={saving}
+                            disabled={saving || !can('content')}
                             onAnimationEnd={settled}
                             aria-label={`Jadwal tayang ${longDate(content.scheduledFor)}, ubah`}
                             className={fieldTrigger({ shape: 'zone', landed })}
@@ -108,7 +110,7 @@ export function ScheduleField({ content }: { content: ContentDetail }) {
                                     ? `, ${timeLabel(content.scheduledTime)}`
                                     : ''}
                             </span>
-                            <FieldChevron saving={saving} />
+                            {can('content') && <FieldChevron saving={saving} />}
                         </button>
                     </PopoverTrigger>
 
@@ -210,6 +212,7 @@ export function ScheduleField({ content }: { content: ContentDetail }) {
  * a piece with nowhere to go is not a state the calendar can draw.
  */
 export function ChannelField({ content }: { content: ContentDetail }) {
+    const can = usePermissions();
     const { channels } = useContentPlan();
     const { save, saving, failed, forget } = useFieldSave(content.id);
     const { landed, settled } = useLanded(content.channels.join('|'));
@@ -243,7 +246,7 @@ export function ChannelField({ content }: { content: ContentDetail }) {
                 <DropdownMenuTrigger asChild>
                     <button
                         type="button"
-                        disabled={saving}
+                        disabled={saving || !can('content')}
                         onAnimationEnd={settled}
                         aria-label={`Channel: ${content.channels.map((key) => CHANNEL_LABELS[key]).join(', ')}. Ubah`}
                         className={cn(
@@ -263,7 +266,7 @@ export function ChannelField({ content }: { content: ContentDetail }) {
                                 {CHANNEL_LABELS[channel]}
                             </span>
                         ))}
-                        <FieldChevron saving={saving} />
+                        {can('content') && <FieldChevron saving={saving} />}
                     </button>
                 </DropdownMenuTrigger>
 
@@ -383,6 +386,7 @@ function ChoiceField({
     /** The words for "not set", on fields where that is a real answer. */
     clearable?: string;
 }) {
+    const can = usePermissions();
     const { save, saving, failed, forget } = useFieldSave(content.id);
     const { landed, settled } = useLanded(value);
 
@@ -394,7 +398,7 @@ function ChoiceField({
                 <DropdownMenuTrigger asChild>
                     <button
                         type="button"
-                        disabled={saving}
+                        disabled={saving || !can('content')}
                         onAnimationEnd={settled}
                         aria-label={`${heading} ${label}, ubah`}
                         className={cn(
@@ -403,7 +407,7 @@ function ChoiceField({
                         )}
                     >
                         {label}
-                        <FieldChevron saving={saving} />
+                        {can('content') && <FieldChevron saving={saving} />}
                     </button>
                 </DropdownMenuTrigger>
 
@@ -486,13 +490,14 @@ function Choice({
  * when it is no longer offered to anybody else.
  */
 export function OwnerField({ content }: { content: ContentDetail }) {
+    const can = usePermissions();
     const { save, saving, failed, forget } = useFieldSave(content.id);
     const { landed, settled } = useLanded(content.owner ?? '');
     const initials = useInitials();
 
-    const team = (usePage<SharedProps>().props.team ?? []).map(
-        (member) => member.name,
-    );
+    const team = (usePage<SharedProps>().props.team ?? [])
+        .filter((member) => member.assignable)
+        .map((member) => member.name);
     const owners =
         content.owner && !team.includes(content.owner)
             ? [...team, content.owner]
@@ -506,7 +511,7 @@ export function OwnerField({ content }: { content: ContentDetail }) {
                 <DropdownMenuTrigger asChild>
                     <button
                         type="button"
-                        disabled={saving}
+                        disabled={saving || !can('content')}
                         onAnimationEnd={settled}
                         aria-label={`Submitted by ${content.owner ?? 'belum ditentukan'}, ubah`}
                         className={fieldTrigger({
@@ -528,7 +533,7 @@ export function OwnerField({ content }: { content: ContentDetail }) {
                         ) : (
                             'Belum ditentukan'
                         )}
-                        <FieldChevron saving={saving} />
+                        {can('content') && <FieldChevron saving={saving} />}
                     </button>
                 </DropdownMenuTrigger>
 
@@ -673,6 +678,7 @@ function AddressField({
     /** Offers what Performa already scraped above the box. */
     released?: boolean;
 }) {
+    const can = usePermissions();
     const { save, saving, failed, forget } = useFieldSave(content.id);
     const { landed, settled } = useLanded(value ?? '');
 
@@ -721,7 +727,7 @@ function AddressField({
                         <button
                             ref={trigger}
                             type="button"
-                            disabled={saving}
+                            disabled={saving || !can('content')}
                             onAnimationEnd={settled}
                             aria-label={`${heading} ${value ?? 'belum ada'}, ubah`}
                             className={fieldTrigger({
@@ -735,7 +741,7 @@ function AddressField({
                                     ? value.replace(/^https?:\/\/(www\.)?/, '')
                                     : 'Belum ada'}
                             </span>
-                            <FieldChevron saving={saving} />
+                            {can('content') && <FieldChevron saving={saving} />}
                         </button>
                     </PopoverTrigger>
 

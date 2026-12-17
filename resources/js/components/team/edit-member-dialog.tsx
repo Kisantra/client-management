@@ -1,8 +1,9 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { KeyRound } from 'lucide-react';
 import { useState } from 'react';
 import { Field } from '@/components/leads/form-field';
 import PasswordInput from '@/components/password-input';
+import { AccessFields } from '@/components/team/access-fields';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -47,14 +48,14 @@ export function EditMemberDialog({
             open={member !== null}
             onOpenChange={(open) => !open && onClose()}
         >
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="max-h-[90dvh] overflow-y-auto bg-card sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle className="text-base font-extrabold tracking-[-0.02em]">
                         Edit anggota
                     </DialogTitle>
                     <DialogDescription className="text-xs leading-relaxed">
                         {shown?.userId
-                            ? 'Nama, email dan sandi untuk masuk, serta perannya.'
+                            ? 'Ubah data anggota, jabatan, dan role akses.'
                             : 'Ganti namanya, atau isi email dan sandi untuk membuatkan akun.'}
                     </DialogDescription>
                 </DialogHeader>
@@ -72,7 +73,10 @@ export function EditMemberDialog({
 }
 
 type Errors = Partial<
-    Record<'name' | 'to' | 'email' | 'password' | 'role', string>
+    Record<
+        'name' | 'to' | 'email' | 'password' | 'role' | 'access_role',
+        string
+    >
 >;
 
 function MemberForm({
@@ -86,6 +90,11 @@ function MemberForm({
     const [name, setName] = useState(member.name);
     const [email, setEmail] = useState(member.email ?? '');
     const [password, setPassword] = useState('');
+    const { assignableRoles } = usePage<{ assignableRoles: string[] }>().props;
+    const [access, setAccess] = useState(
+        member.accessRole ??
+            (assignableRoles.includes('none') ? '' : assignableRoles[0]),
+    );
     const [role, setRole] = useState(member.role ?? '');
     const [errors, setErrors] = useState<Errors>({});
     const [saving, setSaving] = useState(false);
@@ -151,6 +160,7 @@ function MemberForm({
                     email: address.toLowerCase(),
                     password,
                     role: role.trim(),
+                    access_role: access || null,
                 },
                 options,
             );
@@ -166,6 +176,7 @@ function MemberForm({
                 email: creating ? address.toLowerCase() : '',
                 password: creating ? password : '',
                 role: creating ? role.trim() : '',
+                access_role: creating && access ? access : null,
             },
             options,
         );
@@ -211,8 +222,7 @@ function MemberForm({
                 {account ? null : (
                     <p className="-mt-1 text-xs leading-relaxed text-muted-foreground">
                         {member.name} belum punya akun. Isi email dan sandi awal
-                        untuk membuatkannya; kosongkan bila hanya mengganti
-                        nama.
+                        untuk membuat akun. Kosongkan bila hanya mengganti nama.
                     </p>
                 )}
 
@@ -267,24 +277,13 @@ function MemberForm({
             {/* A role lives on the account, so a name without one is asked
                 for it only once it is getting one. */}
             {account || creating ? (
-                <Field
-                    id="edit-role"
-                    label="Peran"
-                    optional
-                    error={errors.role}
-                    hint="Mis. Copywriter, Desainer, Editor video."
-                >
-                    <Input
-                        id="edit-role"
-                        value={role}
-                        onChange={(event) => setRole(event.target.value)}
-                        autoComplete="off"
-                        aria-invalid={Boolean(errors.role)}
-                        aria-describedby={
-                            errors.role ? 'edit-role-error' : 'edit-role-hint'
-                        }
-                    />
-                </Field>
+                <AccessFields
+                    role={role}
+                    setRole={setRole}
+                    access={access}
+                    setAccess={setAccess}
+                    errors={errors}
+                />
             ) : null}
 
             <DialogFooter className="mt-1">

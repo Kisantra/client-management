@@ -9,8 +9,15 @@ import { asDate } from '@/data/leads';
 
 export type ContentStatus = 'draft' | 'review' | 'approved' | 'published';
 
+export type CommentActivity = {
+    total: number;
+    /** Receipts for this account, independent of whether the review is resolved. */
+    unread: string[];
+};
+
 export type ContentRow = {
     id: number;
+    discussion?: CommentActivity;
     title: string;
     /** Every channel this piece goes out on. */
     channels: ChannelKey[];

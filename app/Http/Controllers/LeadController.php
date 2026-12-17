@@ -13,8 +13,10 @@ use App\Support\ContentPlan;
 use App\Support\Dates;
 use App\Support\Period;
 use App\Support\Pipeline;
+use App\Support\RolePermissions;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -47,66 +49,56 @@ class LeadController extends Controller
     public function index(Request $request): Response
     {
         $period = $this->entryPeriod($request);
-        $filters = $this->filters($request);
+        // Staff have no elevated access role. This is a starting filter, not an access rule.
+        $user = $request->user();
+        $defaultPj = $user->access_role === null ? $user->name : 'semua';
+        $filters = $this->filters($request, $defaultPj);
 
-        // Stopped leads have no work left, so they only appear in the table.
-        if ($filters['tampil'] === 'tutup') {
+        // Only the explicit archive may query stopped leads.
+        $archive = $filters['tampil'] === 'tutup';
+        if ($archive) {
             $filters['view'] = 'tabel';
             $filters['status'] = 'semua';
         }
 
         $board = $filters['view'] === 'papan';
         if ($board) {
-            $filters['tampil'] = 'aktif';
             $filters['tahap'] = 'semua';
         }
 
         $unscoped = $this->matching($filters, $period);
-        $matching = clone $unscoped;
-        if ($filters['status'] === 'mandek') {
-            $matching->stalled();
-        } elseif ($filters['tampil'] !== 'semua') {
-            $matching->where('status', $filters['tampil'] === 'tutup' ? Lead::CLOSED : Lead::ACTIVE);
-        }
+        $active = $filters['status'] === 'mandek'
+            ? (clone $unscoped)->stalled()
+            : (clone $unscoped)->active();
+        $closed = (clone $unscoped)->closed();
 
-        // Stage chips retain the other stages' counts when one is selected.
-        $stats = $this->stageStats(clone $matching);
+        // Stage chips always return to the active pipeline, including from the archive.
+        $activeStats = $this->stageStats(clone $active);
         $stages = collect($this->stages())
-            ->map(fn (array $stage) => [...$stage, 'count' => (int) ($stats[$stage['key']]->total ?? 0)])
+            ->map(fn (array $stage) => [...$stage, 'count' => (int) ($activeStats[$stage['key']]->total ?? 0)])
             ->all();
 
+        $matching = $archive ? clone $closed : $active;
+        $stats = $archive ? $this->stageStats(clone $matching) : $activeStats;
         if ($filters['tahap'] !== 'semua') {
             $matching->where('stage', $filters['tahap']);
             $stats = $stats->only($filters['tahap']);
         }
 
-        $groups = [];
-        if (! $board && $filters['grup'] !== 'tanpa') {
-            // Count the whole selection before narrowing the row query to the open group.
-            $column = self::GROUP_COLUMNS[$filters['grup']];
-            $groups = $this->groupTotals(clone $matching, $column);
-            $key = $filters['bagian'];
-            if (! in_array($key, array_column($groups, 'key'), true)) {
-                $key = $groups[0]['key'] ?? null;
-            }
-            $filters['bagian'] = $key;
-            if ($key !== null) {
-                $this->constrainGroup($matching, $column, $key);
-            }
-        } else {
-            $filters['bagian'] = null;
-        }
+        $totals = $this->totals($stats);
+        $grouped = ! $board && $filters['grup'] !== 'tanpa';
 
         return Inertia::render('leads', [
+            'defaultPj' => $defaultPj,
             'filters' => $filters,
             'period' => $period->toArray(),
             'periodDates' => Dates::range($period->from, $period->to),
             'periodOptions' => self::PERIODS,
             'stages' => $stages,
-            'closedCount' => $unscoped->closed()->count(),
-            'totals' => $this->totals($stats),
-            'groups' => $groups,
-            'rows' => $board ? null : $this->page($matching, $filters),
+            'closedCount' => $closed->count(),
+            'totals' => $totals,
+            'groups' => $grouped ? $this->groups($matching, $filters, $request) : [],
+            'rows' => $board || $grouped ? null : $this->page($matching, $filters, $totals['count']),
             'columns' => $board ? $this->columns($matching, $filters, $stats) : null,
         ]);
     }
@@ -116,16 +108,16 @@ class LeadController extends Controller
         $stage = (string) $request->query('tahap', 'lead');
 
         return Inertia::render('lead-create', [
-            'services' => Pipeline::services(),
+            'services' => Pipeline::serviceCatalog(),
             'contents' => $this->contents(),
             // The Client page opens the form on the last stage: a client that predates the tool.
             'stage' => in_array($stage, Pipeline::keys(), true) ? $stage : 'lead',
             /* Opened from the letter form because the client was not on the
                books yet: saving goes back there with the new client chosen. */
-            'after' => $request->query('lanjut') === 'surat' ? 'surat' : null,
+            'after' => RolePermissions::manages('letters') && $request->query('lanjut') === 'surat' ? 'surat' : null,
             /* The offer template's name, so the form can offer to open a
                draft of it straight after saving; null when there is none. */
-            'offer' => LetterTemplate::offer()?->name,
+            'offer' => RolePermissions::manages('letters') ? LetterTemplate::offer()?->name : null,
         ]);
     }
 
@@ -200,6 +192,7 @@ class LeadController extends Controller
         return Inertia::render('lead-detail', [
             'lead' => [
                 ...$lead->toRow(),
+                'serviceChoices' => $lead->serviceChoices(),
                 'entity' => $lead->entity,
                 'name' => $lead->company,
                 'picRole' => $lead->pic_role,
@@ -208,11 +201,12 @@ class LeadController extends Controller
                 'npwp' => $lead->npwp,
                 'address' => $lead->address,
                 'city' => $lead->city,
+                'officePrecision' => $lead->office_precision,
                 'office' => $lead->office_lat === null || $lead->office_lng === null
                     ? null
                     : ['lat' => $lead->office_lat, 'lng' => $lead->office_lng],
                 'closedNote' => $lead->closed_note,
-                'contentId' => $lead->content_id,
+                'contentId' => RolePermissions::visible('content') ? $lead->content_id : null,
                 'contract' => $lead->contract(),
             ],
             'timeline' => $this->timeline($lead),
@@ -235,7 +229,7 @@ class LeadController extends Controller
             ])->all(),
             /* What has been written to this lead on the letterhead, newest
                first, so the offer sent last week is one click from the record. */
-            'letters' => $lead->letters()
+            'letters' => ! RolePermissions::visible('letters') ? [] : $lead->letters()
                 ->with(['template', 'lead', 'creator'])
                 ->orderByDesc('letter_date')
                 ->orderByDesc('id')
@@ -259,13 +253,15 @@ class LeadController extends Controller
                 'npwp' => $lead->npwp,
                 'address' => $lead->address,
                 'city' => $lead->city,
+                'officePrecision' => $lead->office_precision,
                 'office' => $lead->office_lat === null || $lead->office_lng === null
                     ? null
                     : ['lat' => $lead->office_lat, 'lng' => $lead->office_lng],
                 'channel' => $lead->channel,
                 'source' => $lead->source,
-                'contentId' => $lead->content_id,
+                'contentId' => RolePermissions::visible('content') ? $lead->content_id : null,
                 'service' => $lead->service,
+                'serviceChoices' => $lead->serviceChoices(),
                 'value' => $lead->value,
                 'contractMonths' => $lead->contract_months,
                 'contractStart' => $lead->contract_start?->toDateString(),
@@ -273,7 +269,7 @@ class LeadController extends Controller
                 'owner' => $lead->owner,
                 'enteredAt' => $lead->entered_at->toDateString(),
             ],
-            'services' => Pipeline::services(),
+            'services' => Pipeline::serviceCatalog($lead->serviceChoices()),
             'contents' => $this->contents(),
         ]);
     }
@@ -321,6 +317,10 @@ class LeadController extends Controller
      */
     private function contents(): array
     {
+        if (! RolePermissions::visible('content')) {
+            return [];
+        }
+
         $published = Content::published()
             ->orderByDesc('published_at')
             ->orderByDesc('id')
@@ -366,7 +366,7 @@ class LeadController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function filters(Request $request): array
+    private function filters(Request $request, string $defaultPj): array
     {
         $stages = array_column($this->stages(), 'key');
         $channels = array_keys(Pipeline::channels());
@@ -380,20 +380,18 @@ class LeadController extends Controller
         $kolom = (string) $request->query('kolom', '');
         $pj = $request->query('pj');
         $grup = $request->query('grup');
-        $bagian = $request->query('bagian');
 
         return [
             'tahap' => in_array($tahap, $stages, true) ? $tahap : 'semua',
             'status' => $request->query('status') === 'mandek' ? 'mandek' : 'semua',
             'channel' => in_array($channel, $channels, true) ? $channel : 'semua',
-            'pj' => is_string($pj) && trim($pj) !== '' ? trim($pj) : 'semua',
+            'pj' => is_string($pj) && trim($pj) !== '' ? trim($pj) : $defaultPj,
             'grup' => is_string($grup) && isset(self::GROUP_COLUMNS[$grup]) ? $grup : 'tanpa',
-            'bagian' => is_string($bagian) ? $bagian : null,
             'q' => trim((string) $request->query('q', '')),
             'urut' => in_array($urut, $sorts, true) ? $urut : 'lama',
             'view' => $view === 'papan' ? 'papan' : 'tabel',
-            // Leads still being worked, the ones that stopped, or both.
-            'tampil' => in_array($tampil, ['aktif', 'tutup', 'semua'], true) ? $tampil : 'aktif',
+            // Old links with tampil=semua must not mix archived leads into active work.
+            'tampil' => $tampil === 'tutup' ? 'tutup' : 'aktif',
             // Which board column has been asked to show more, and how many.
             'kolom' => in_array($kolom, $stages, true) ? $kolom : null,
             'per' => min(max((int) $request->query('per', self::PER_COLUMN), self::PER_COLUMN), 200),
@@ -419,7 +417,7 @@ class LeadController extends Controller
                 $query->where(fn ($group) => $group
                     ->where('company', 'like', $like)
                     ->orWhere('pic', 'like', $like)
-                    ->orWhere('service', 'like', $like)
+                    ->orWhere(fn (Builder $services) => $services->matchingService($like))
                     ->orWhere('source', 'like', $like)
                     ->orWhere('owner', 'like', $like));
             });
@@ -437,26 +435,45 @@ class LeadController extends Controller
 
     /**
      * @param  Builder<Lead>  $query
-     * @return list<array{key: string, label: string, count: int, value: int}>
+     * @param  array<string, mixed>  $filters
+     * @return list<array<string, mixed>>
      */
-    private function groupTotals(Builder $query, string $column): array
+    private function groups(Builder $query, array $filters, Request $request): array
     {
-        $field = $column === 'owner' ? "coalesce(owner, '')" : $column;
+        $column = self::GROUP_COLUMNS[$filters['grup']];
         $order = array_flip(Pipeline::keys());
-
-        return $query->toBase()
-            ->selectRaw("$field as group_key, count(*) as total, sum(value) as amount")
-            ->groupByRaw($field)
+        // Use the same partition for the totals and rows, including both forms of an empty PJ.
+        $query->select('leads.*');
+        if ($column === 'service') {
+            // A migrated record retains the original subservice in the old column.
+            // Group it with its parent and count each multi-service lead only once.
+            $cases = [];
+            $bindings = [];
+            foreach (Pipeline::services() as $main) {
+                $cases[] = 'when json_extract(service_choices, ?) = service then ?';
+                $bindings[] = '$."'.$main.'"[0]';
+                $bindings[] = $main;
+            }
+            $query->selectRaw('case '.implode(' ', $cases).' else service end as group_key', $bindings);
+        } elseif ($column === 'owner') {
+            $query->selectRaw("coalesce(nullif(owner, ''), 'tanpa') as group_key");
+        } else {
+            $query->addSelect($column.' as group_key');
+        }
+        $base = Lead::query()->fromSub($query, 'matches');
+        $groups = (clone $base)->toBase()
+            ->selectRaw('group_key, count(*) as total, sum(value) as amount')
+            ->groupBy('group_key')
             ->get()
             ->map(function (object $row) use ($column) {
                 $name = (string) $row->group_key;
 
                 return [
-                    'key' => $name === '' ? 'tanpa' : $name,
+                    'key' => $name,
                     'label' => match ($column) {
                         'stage' => Pipeline::label($name),
                         'channel' => Pipeline::channels()[$name] ?? $name,
-                        'owner' => $name === '' ? 'Tanpa PJ' : $name,
+                        'owner' => $name === 'tanpa' ? 'Tanpa PJ' : $name,
                         default => $name,
                     },
                     'count' => (int) $row->total,
@@ -465,8 +482,41 @@ class LeadController extends Controller
             })
             ->sortBy(fn (array $group) => $column === 'stage'
                 ? ($order[$group['key']] ?? PHP_INT_MAX)
-                : ($group['key'] === 'tanpa' ? 1 : 0).mb_strtolower($group['label']))
-            ->values()->all();
+                : ($group['key'] === 'tanpa' ? 1 : 0).mb_strtolower($group['label']));
+
+        // Old bookmarks carry one page and an optional group. Other groups start on page one.
+        $legacyKey = $request->query('bagian', $groups->first()['key'] ?? null);
+        $pages = $request->array('halaman');
+        $batches = [];
+        foreach ($groups as $group) {
+            $name = $group['key'];
+            $fallback = $legacyKey === $name ? $request->integer('page', 1) : 1;
+            $requested = filter_var($pages[$name] ?? $fallback, FILTER_VALIDATE_INT);
+            $last = (int) ceil($group['count'] / self::PER_GROUP);
+            $batches[max(1, min($requested ?: 1, $last))][] = $name;
+        }
+
+        // Fetch five rows per group in one query for all groups on the same page.
+        $rows = [];
+        foreach ($batches as $page => $keys) {
+            $batch = $this->sorted(clone $base, $filters['urut'])
+                ->whereIn('group_key', $keys)->orderBy('id')
+                ->offset(($page - 1) * self::PER_GROUP)
+                ->groupLimit(self::PER_GROUP, 'group_key')
+                ->get()->groupBy('group_key');
+            foreach ($keys as $name) {
+                $rows[$name] = [$batch->get($name, collect()), $page];
+            }
+        }
+
+        $result = [];
+        foreach ($groups as $group) {
+            [$items, $number] = $rows[$group['key']];
+            $page = new LengthAwarePaginator($items, $group['count'], self::PER_GROUP, $number);
+            $result[] = [...$group, 'rows' => $this->pageData($page)];
+        }
+
+        return $result;
     }
 
     /**
@@ -492,13 +542,24 @@ class LeadController extends Controller
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
-    private function page(Builder $query, array $filters): array
+    private function page(Builder $query, array $filters, int $rowCount): array
     {
+        // Closing the last row on a page can make that page disappear on Back.
+        $last = max(1, (int) ceil($rowCount / self::PER_PAGE));
+        $number = max(1, min(request()->integer('page', 1), $last));
         $page = $this->sorted($query, $filters['urut'])
             ->orderBy('id')
-            ->paginate($filters['grup'] === 'tanpa' ? self::PER_PAGE : self::PER_GROUP)
-            ->withQueryString();
+            ->paginate(self::PER_PAGE, page: $number, total: $rowCount);
 
+        return $this->pageData($page);
+    }
+
+    /**
+     * @param  LengthAwarePaginator<int, Lead>  $page
+     * @return array<string, mixed>
+     */
+    private function pageData(LengthAwarePaginator $page): array
+    {
         return [
             'data' => collect($page->items())->map->toRow()->all(),
             'from' => $page->firstItem() ?? 0,

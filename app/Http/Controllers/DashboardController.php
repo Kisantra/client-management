@@ -9,6 +9,7 @@ use App\Models\LeadStageEvent;
 use App\Support\DayAgenda;
 use App\Support\Month;
 use App\Support\Pipeline;
+use App\Support\RolePermissions;
 use App\Support\Team;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -31,21 +32,25 @@ class DashboardController extends Controller
         $thisMonth = $today->copy()->startOfMonth();
 
         return Inertia::render('dashboard', [
-            'pipeline' => fn () => $this->pipeline(),
+            'pipeline' => fn () => RolePermissions::visible('leads') ? $this->pipeline() : [],
 
             'summary' => fn () => $this->summary($thisMonth),
-            'monthlyLeads' => fn () => $this->monthlyLeads(),
-            'monthlyClients' => fn () => $this->monthlyClients(),
-            'closed' => fn () => $this->closed($thisMonth),
+            'monthlyLeads' => fn () => RolePermissions::visible('leads') ? $this->monthlyLeads() : [],
+            'monthlyClients' => fn () => RolePermissions::visible('leads') ? $this->monthlyClients() : [],
+            'closed' => fn () => RolePermissions::visible('leads') ? $this->closed($thisMonth) : [],
             'agenda' => fn () => DayAgenda::forUser($request),
-            'load' => fn () => $this->load(),
-            'followUps' => fn () => $this->followUps(),
+            'load' => fn () => RolePermissions::visible('content') ? $this->load() : [],
+            'followUps' => fn () => RolePermissions::visible('leads') ? $this->followUps() : [],
         ]);
     }
 
     /** @return array<string, mixed> */
     private function summary(Carbon $thisMonth): array
     {
+        $summary = RolePermissions::visible('content') ? ['published' => $this->published($thisMonth)] : [];
+        if (! RolePermissions::visible('leads')) {
+            return $summary;
+        }
         $lastMonth = $thisMonth->copy()->subMonth();
 
         $leadsThisMonth = $this->enteredIn($thisMonth);
@@ -68,7 +73,7 @@ class DashboardController extends Controller
                 'comparedTo' => self::MONTHS[$lastMonth->month - 1],
             ],
             'stalled' => $this->stalled(),
-            'published' => $this->published($thisMonth),
+            ...$summary,
         ];
     }
 

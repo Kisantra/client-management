@@ -8,8 +8,10 @@ use App\Models\Lead;
 use App\Models\Letter;
 use App\Models\User;
 use App\Support\ContentPlan;
+use App\Support\NotificationFeed;
 use App\Support\Pipeline;
 use App\Support\ProjectManagement;
+use App\Support\RolePermissions;
 use App\Support\Team;
 use Closure;
 use Illuminate\Http\Request;
@@ -37,11 +39,11 @@ class HandleInertiaRequests extends Middleware
      * confirmation before the real visit could show it. A guess must not spend
      * what the next visit is owed.
      */
-    public function handle(Request $request, Closure $next, ...$args): Response
+    public function handle(Request $request, Closure $next): Response
     {
         $flashed = $request->prefetch() ? Inertia::getFlashed($request) : [];
 
-        $response = parent::handle($request, $next, ...$args);
+        $response = parent::handle($request, $next);
 
         if ($flashed !== [] && $request->hasSession()) {
             $request->session()->flash(SessionKey::FLASH_DATA, $flashed);
@@ -77,7 +79,8 @@ class HandleInertiaRequests extends Middleware
         $members = null;
         $team = function () use ($request, &$members) {
             if ($members === null) {
-                $members = $request->user() ? Team::members() : [];
+                $members = $request->user() && (RolePermissions::visible('team') || RolePermissions::visible('content') || RolePermissions::visible('leads'))
+                    ? Team::members() : [];
             }
 
             return $members;
@@ -88,6 +91,7 @@ class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             /* The name under the icon once the app is on a phone. */
             'shortName' => config('app.short_name'),
+            'permissions' => Inertia::always(fn () => RolePermissions::forUser($request->user())),
             'auth' => [
                 'user' => $request->user(),
             ],
@@ -120,19 +124,20 @@ class HandleInertiaRequests extends Middleware
             'counts' => fn () => $request->user() ? [
                 /* What the Leads page opens on: running clients live on the
                    Client page, so counting them here inflates the badge. */
-                'leads' => Lead::active()->where('stage', '!=', Lead::GRADUATED)->count(),
+                'leads' => RolePermissions::visible('leads') ? Lead::active()->where('stage', '!=', Lead::GRADUATED)->count() : 0,
+                'archivedLeads' => RolePermissions::visible('leads') ? Lead::closed()->count() : 0,
                 /* Deal counts too, because the Client page holds both — a
                    rail badge that disagrees with the page behind it is a
                    broken promise, not a second opinion. */
-                'clients' => Lead::active()->whereIn('stage', ['deal', 'client'])->count(),
+                'clients' => RolePermissions::visible('leads') ? Lead::active()->whereIn('stage', ['deal', 'client'])->count() : 0,
                 // Still in production: everything not yet live.
-                'content' => Content::where('status', '!=', Content::PUBLISHED)->count(),
+                'content' => RolePermissions::visible('content') ? Content::where('status', '!=', Content::PUBLISHED)->count() : 0,
                 // Written down and still waiting for a date.
-                'ideas' => ContentIdea::whereNull('content_id')->count(),
+                'ideas' => RolePermissions::visible('content') ? ContentIdea::whereNull('content_id')->count() : 0,
                 // Letters begun and not yet issued.
-                'letters' => Letter::query()->where('status', Letter::DRAFT)->count(),
+                'letters' => RolePermissions::visible('letters') ? Letter::query()->where('status', Letter::DRAFT)->count() : 0,
                 // Everyone the work knows: accounts and the names it carries.
-                'team' => count($team()),
+                'team' => RolePermissions::visible('team') ? count($team()) : 0,
             ] : null,
 
             /*
@@ -148,19 +153,8 @@ class HandleInertiaRequests extends Middleware
              | looking, and how much of it is still unread. Reverb pushes the
              | live update; this is what a fresh page load starts from.
              */
-            'notifications' => fn () => $request->user() ? [
-                'items' => $request->user()
-                    ->notifications()
-                    ->latest()
-                    ->limit(15)
-                    ->get()
-                    ->map(fn ($notification) => [
-                        'id' => $notification->id,
-                        'data' => $notification->data,
-                        'readAt' => $notification->read_at?->toIso8601String(),
-                        'at' => $notification->created_at->toIso8601String(),
-                    ])
-                    ->all(),
+            'notifications' => fn () => RolePermissions::visible('content') ? [
+                ...NotificationFeed::page($request->user()),
                 'unread' => $request->user()->unreadNotifications()->count(),
             ] : null,
 

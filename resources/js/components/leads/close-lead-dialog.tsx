@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { useCloseReasons } from '@/hooks/use-pipeline';
+import { leadStatusChanged } from '@/lib/lead-refresh';
 import { cn } from '@/lib/utils';
 import { store as closeLead } from '@/routes/leads/closure';
 
@@ -71,7 +72,10 @@ export function CloseLeadDialog({
                     setFailed(null);
                 },
                 onFinish: () => setSaving(false),
-                onSuccess: () => close(false),
+                onSuccess: () => {
+                    leadStatusChanged(leadId);
+                    close(false);
+                },
                 onError: (errors) =>
                     setFailed(
                         Object.values(errors)[0] ?? 'Lead tidak bisa ditutup.',

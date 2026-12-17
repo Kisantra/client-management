@@ -9,7 +9,6 @@ import {
     X,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { ContentAgenda } from '@/components/content/content-agenda';
 import { ContentBoard, GROUPS } from '@/components/content/content-board';
 import type { GroupKey } from '@/components/content/content-board';
 import { ContentCalendar } from '@/components/content/content-calendar';
@@ -22,6 +21,7 @@ import { PeriodFilter } from '@/components/period-filter';
 import type { Period } from '@/components/period-filter';
 import { Button } from '@/components/ui/button';
 import type {
+    CommentActivity,
     ContentMonth,
     ContentRow,
     SpecialDay,
@@ -30,6 +30,7 @@ import type {
 import { dayLabel } from '@/data/content';
 import type { ChannelKey } from '@/data/dashboard';
 import { useContentPlan } from '@/hooks/use-content-plan';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { content as contentIndex } from '@/routes';
 
@@ -72,6 +73,7 @@ type Props = {
     totals: { count: number; late: number; published: number };
     owners: string[];
     items: ContentRow[];
+    commentActivity: Record<number, CommentActivity>;
     /** Key dates of the shown month, keyed by date. */
     specialDays: Record<string, SpecialDay[]>;
     /** The piece whose panel is open, when the URL names one. */
@@ -97,10 +99,12 @@ export default function ContentPage({
     totals,
     owners,
     items,
+    commentActivity,
     specialDays,
     selected,
     period,
 }: Props) {
+    const can = usePermissions();
     const { channels } = useContentPlan();
 
     /** The one control that types faster than the server can answer. */
@@ -424,14 +428,16 @@ export default function ContentPage({
                             </div>
                         )}
 
-                        <Button
-                            size="lg"
-                            className="w-full shadow-teal sm:w-auto"
-                            onClick={() => openAdd(defaultDay)}
-                        >
-                            <Plus strokeWidth={2} aria-hidden />
-                            Tambah Konten
-                        </Button>
+                        {can('content') && (
+                            <Button
+                                size="lg"
+                                className="w-full shadow-teal sm:w-auto"
+                                onClick={() => openAdd(defaultDay)}
+                            >
+                                <Plus strokeWidth={2} aria-hidden />
+                                Tambah Konten
+                            </Button>
+                        )}
                     </div>
                 </div>
 
@@ -577,9 +583,25 @@ export default function ContentPage({
                         Merah
                     </span>{' '}
                     = lewat tanggal tayang dan belum published.{' '}
-                    {boardView
-                        ? 'Seret kartu untuk memindahkannya. Kolom channel hanya bisa dibaca karena satu konten bisa tayang di beberapa channel sekaligus, dan untuk menayangkan buka kontennya.'
-                        : 'Chip berwarna channel berarti sudah tayang; chip bergaris putus berarti belum, dan titik di ujungnya menunjukkan statusnya. Klik tanggal di kalender untuk menambah konten di hari itu.'}
+                    {boardView ? (
+                        'Seret kartu untuk memindahkannya. Kolom channel hanya bisa dibaca karena satu konten bisa tayang di beberapa channel sekaligus, dan untuk menayangkan buka kontennya.'
+                    ) : (
+                        <>
+                            {can('content') && (
+                                <>
+                                    <span className="hidden md:inline">
+                                        Tarik kartu ke tanggal lain untuk
+                                        mengubah jadwal.{' '}
+                                    </span>
+                                    <span className="md:hidden">
+                                        Tarik pegangan di kiri konten ke tanggal
+                                        baru.{' '}
+                                    </span>
+                                </>
+                            )}
+                            Pilih kartu untuk melihat detail.
+                        </>
+                    )}
                 </p>
 
                 {items.length === 0 && (hasFilters || boardView) ? (
@@ -600,44 +622,42 @@ export default function ContentPage({
                     />
                 ) : (
                     <>
-                        <div className="hidden md:block">
-                            <ContentCalendar
-                                month={month}
-                                items={items}
-                                onAdd={openAdd}
-                                moreHref={moreHref}
-                                hrefFor={hrefFor}
-                                specialDays={specialDays}
-                            />
-                        </div>
-
-                        {/* The phone reads the same month as a list. */}
-                        <section className="min-w-0 rounded-xl border border-border bg-card p-4 shadow-lift md:hidden">
-                            {items.length === 0 ? (
+                        <ContentCalendar
+                            key={month.key}
+                            month={month}
+                            items={items.map((item) => ({
+                                ...item,
+                                discussion: commentActivity[item.id],
+                            }))}
+                            onAdd={openAdd}
+                            moreHref={moreHref}
+                            hrefFor={hrefFor}
+                            specialDays={specialDays}
+                        />
+                        {items.length === 0 && (
+                            <section className="min-w-0 rounded-xl border border-border bg-card p-4 shadow-lift md:hidden">
                                 <EmptyResult
                                     filtered={false}
                                     month={month.label}
                                     onReset={reset}
                                     onAdd={() => openAdd(defaultDay)}
                                 />
-                            ) : (
-                                <ContentAgenda
-                                    items={items}
-                                    today={month.today}
-                                    hrefFor={hrefFor}
-                                    specialDays={specialDays}
-                                />
-                            )}
-                        </section>
+                            </section>
+                        )}
                     </>
                 )}
             </div>
 
             <ContentSheet
                 selected={selected}
+                unreadComments={
+                    selected
+                        ? commentActivity[selected.content.id]?.unread
+                        : undefined
+                }
                 open={sheetOpen}
                 onClose={closeSheet}
-                startInEdit={filters.ubah === '1'}
+                startInEdit={can('content') && filters.ubah === '1'}
                 onStopEditing={() => {
                     if (filters.ubah === '1') {
                         tidyUrl();
@@ -647,7 +667,7 @@ export default function ContentPage({
 
             <ContentDialog
                 compose={compose}
-                open={compose !== null}
+                open={can('content') && compose !== null}
                 onOpenChange={closeCompose}
             />
         </>
@@ -755,6 +775,8 @@ function EmptyResult({
     onReset: () => void;
     onAdd: () => void;
 }) {
+    const can = usePermissions();
+
     return (
         <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
             <span className="grid size-11 place-items-center rounded-lg bg-primary-soft text-primary-deep">
@@ -787,10 +809,12 @@ function EmptyResult({
                     Bersihkan filter
                 </button>
             ) : (
-                <Button className="mt-1 shadow-teal" onClick={onAdd}>
-                    <Plus strokeWidth={2} aria-hidden />
-                    Tambah Konten
-                </Button>
+                can('content') && (
+                    <Button className="mt-1 shadow-teal" onClick={onAdd}>
+                        <Plus strokeWidth={2} aria-hidden />
+                        Tambah Konten
+                    </Button>
+                )
             )}
         </div>
     );

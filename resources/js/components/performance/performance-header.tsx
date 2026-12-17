@@ -9,6 +9,7 @@ import type { Period } from '@/components/period-filter';
 import { Button } from '@/components/ui/button';
 import { sinceLabel } from '@/data/instagram';
 import type { InstagramAccount, Platform, PlatformKey } from '@/data/instagram';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { performance } from '@/routes';
 import {
@@ -52,6 +53,7 @@ export function PerformanceHeader({
         sampai?: string;
     }) => void;
 }) {
+    const can = usePermissions();
     /* The account and the window travel with you between the two readings. */
     const held = platform === 'instagram' ? {} : { platform };
 
@@ -186,19 +188,21 @@ export function PerformanceHeader({
                     </ViewLink>
                 </div>
 
-                <Button
-                    size="lg"
-                    className="shadow-teal"
-                    onClick={pull}
-                    disabled={pulling || !connected}
-                >
-                    <RefreshCw
-                        className={cn(pulling && 'animate-spin')}
-                        strokeWidth={2}
-                        aria-hidden
-                    />
-                    {pulling ? 'Mengambil data…' : 'Perbarui data'}
-                </Button>
+                {can('performance') && (
+                    <Button
+                        size="lg"
+                        className="shadow-teal"
+                        onClick={pull}
+                        disabled={pulling || !connected}
+                    >
+                        <RefreshCw
+                            className={cn(pulling && 'animate-spin')}
+                            strokeWidth={2}
+                            aria-hidden
+                        />
+                        {pulling ? 'Mengambil data…' : 'Perbarui data'}
+                    </Button>
+                )}
             </div>
         </div>
     );

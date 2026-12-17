@@ -16,7 +16,7 @@ trait ProfileValidationRules
     protected function profileRules(?int $userId = null): array
     {
         return [
-            'name' => $this->nameRules(),
+            'name' => [...$this->nameRules(), Rule::unique(User::class, 'name')->ignore($userId)],
             'email' => $this->emailRules($userId),
         ];
     }

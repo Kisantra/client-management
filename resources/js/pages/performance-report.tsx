@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useEffect } from 'react';
 import { Spinner } from '@/components/ui/spinner';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { performance as performanceIndex } from '@/routes';
 import { performance as performanceReport } from '@/routes/report';
@@ -177,6 +178,7 @@ export default function PerformanceReportPage({
     spans,
     asked,
 }: Props) {
+    const can = usePermissions();
     /* The reading is a call to somebody else's server. The figures are the
        report and land first; this arrives when it arrives. */
     useEffect(() => {
@@ -277,17 +279,19 @@ export default function PerformanceReportPage({
 
                         {/* A real download, not a visit: the file is streamed
                             straight from the server. */}
-                        <a
-                            href={pdfHref}
-                            className="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-[0.8438rem] font-bold text-primary-foreground shadow-teal transition-colors hover:bg-primary-deep"
-                        >
-                            <Download
-                                className="size-4"
-                                strokeWidth={2.5}
-                                aria-hidden
-                            />
-                            Unduh PDF
-                        </a>
+                        {can('reports') && (
+                            <a
+                                href={pdfHref}
+                                className="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-[0.8438rem] font-bold text-primary-foreground shadow-teal transition-colors hover:bg-primary-deep"
+                            >
+                                <Download
+                                    className="size-4"
+                                    strokeWidth={2.5}
+                                    aria-hidden
+                                />
+                                Unduh PDF
+                            </a>
+                        )}
                     </div>
                 </div>
 
@@ -680,17 +684,19 @@ export default function PerformanceReportPage({
                                 ))}
                             </ol>
 
-                            <a
-                                href={pdfHref}
-                                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border border-border bg-card px-3.5 py-2 text-[0.8438rem] font-bold transition-colors hover:border-primary/40 hover:text-primary-deep"
-                            >
-                                <Download
-                                    className="size-4"
-                                    strokeWidth={2.5}
-                                    aria-hidden
-                                />
-                                Unduh laporan lengkap
-                            </a>
+                            {can('reports') && (
+                                <a
+                                    href={pdfHref}
+                                    className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border border-border bg-card px-3.5 py-2 text-[0.8438rem] font-bold transition-colors hover:border-primary/40 hover:text-primary-deep"
+                                >
+                                    <Download
+                                        className="size-4"
+                                        strokeWidth={2.5}
+                                        aria-hidden
+                                    />
+                                    Unduh laporan lengkap
+                                </a>
+                            )}
 
                             <p className="mt-3 text-[0.6875rem] leading-relaxed text-muted-foreground">
                                 Angka mentah tiap post ada di{' '}

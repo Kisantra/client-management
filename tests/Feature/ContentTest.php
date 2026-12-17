@@ -654,6 +654,32 @@ it('sets the whole channel set at once, in the order it was picked', function ()
     expect($content->fresh()->channels)->toBe(['tiktok', 'instagram']);
 });
 
+it('drops a calendar item on another day and undoes it without changing the time or publication', function () {
+    $piece = piece([
+        'status' => 'published', 'published_at' => '2026-08-16',
+        'scheduled_for' => '2026-08-15', 'scheduled_time' => '16:30',
+    ]);
+    $calendar = route('content', ['bulan' => '2026-08', 'q' => 'SPT']);
+    $move = fn ($from, $date) => $this->from($calendar)->post(route('content.field.store', $piece), [
+        'field' => 'schedule', 'value' => compact('from', 'date'),
+    ]);
+
+    $move('2026-08-15', '2026-08-18')->assertSessionHasNoErrors()->assertRedirect($calendar);
+    expect($piece->refresh()->scheduled_for->toDateString())->toBe('2026-08-18')
+        ->and($piece->scheduledTime())->toBe('16:30')
+        ->and($piece->published_at->toDateString())->toBe('2026-08-16')
+        ->and($piece->status)->toBe('published');
+
+    $move('2026-08-15', '2026-08-17')->assertSessionHasErrors('value.from');
+    $move('2026-08-18', 'invalid')->assertSessionHasErrors('value.date');
+    expect($piece->refresh()->scheduled_for->toDateString())->toBe('2026-08-18');
+
+    $piece->update(['scheduled_time' => null]);
+    $move('2026-08-18', '2026-08-15')->assertSessionHasNoErrors()->assertRedirect($calendar);
+    expect($piece->refresh()->scheduled_for->toDateString())->toBe('2026-08-15')
+        ->and($piece->scheduledTime())->toBeNull();
+});
+
 it('moves the day and the hour as one change', function () {
     $content = piece(['scheduled_for' => '2026-08-25', 'scheduled_time' => '09:00']);
 

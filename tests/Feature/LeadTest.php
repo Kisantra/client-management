@@ -5,6 +5,7 @@ use App\Models\LeadFollowUp;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
@@ -14,7 +15,7 @@ use League\Flysystem\UnableToWriteFile;
 beforeEach(function () {
     // The Leads page opens on this month, even on its first three days.
     $this->travelTo(Carbon::parse('2026-08-20 10:00'));
-    $this->actingAs(User::factory()->create(['name' => 'Admin']));
+    $this->actingAs(User::factory()->create(['name' => 'Admin', 'access_role' => 'admin']));
     Storage::fake('local');
 });
 
@@ -71,6 +72,45 @@ it('shows the team owner separately from the client contact and lead source', fu
         ->where('columns.0.rows.0.owner', 'Rani Wijaya'));
 });
 
+it('defaults staff to their own leads on both views and honours a manual owner filter', function () {
+    $staff = User::factory()->create(['name' => 'Ayu Putri', 'access_role' => null, 'role' => 'Marketing']);
+    $this->actingAs($staff);
+    $mine = lead(['owner' => $staff->name, 'stage' => 'deal', 'value' => 9_000_000]);
+    lead(['owner' => $staff->name, 'status' => Lead::CLOSED]);
+    $other = lead(['owner' => 'Bayu']);
+    lead(['owner' => 'Bayu', 'status' => Lead::CLOSED]);
+    lead(['owner' => null]);
+
+    $this->get(route('leads'))->assertInertia(fn ($page) => $page
+        ->where('defaultPj', $staff->name)->where('filters.pj', $staff->name)
+        ->where('period.key', 'bulan-ini')->where('rows.data.0.id', $mine->id)
+        ->where('totals.count', 1)->where('totals.value', 9_000_000)
+        ->where('stages.4.count', 1)->where('closedCount', 1));
+    $this->get(route('leads', ['view' => 'papan']))->assertInertia(fn ($page) => $page
+        ->where('filters.pj', $staff->name)->where('columns.0.count', 0)
+        ->where('columns.4.rows.0.id', $mine->id));
+    $this->get(route('leads', ['pj' => 'semua', 'view' => 'papan']))->assertInertia(fn ($page) => $page
+        ->where('defaultPj', $staff->name)->where('filters.pj', 'semua')
+        ->where('totals.count', 3)->where('columns.0.count', 2));
+    $this->get(route('leads', ['pj' => 'Bayu', 'grup' => 'pj']))->assertInertia(fn ($page) => $page
+        ->where('groups.0.key', 'Bayu')->where('groups.0.rows.data.0.id', $other->id));
+    $this->get(route('leads', ['pj' => 'tanpa']))->assertInertia(fn ($page) => $page
+        ->where('rows.total', 1)->where('rows.data.0.owner', null));
+    $this->get(route('leads.archive'))->assertInertia(fn ($page) => $page
+        ->where('filters.pj', 'semua')->has('rows', 2));
+});
+
+it('starts with all owners for elevated roles regardless of job title', function (string $role) {
+    $this->actingAs(User::factory()->create(['access_role' => $role, 'role' => 'Staff']));
+    lead(['owner' => 'Ayu']);
+    lead(['owner' => null]);
+
+    $this->get(route('leads'))->assertInertia(fn ($page) => $page
+        ->where('defaultPj', 'semua')->where('filters.pj', 'semua')->where('rows.total', 2));
+    $this->get(route('leads', ['view' => 'papan']))->assertInertia(fn ($page) => $page
+        ->where('filters.pj', 'semua')->where('columns.0.count', 2));
+})->with(['admin', 'direktur', 'manager']);
+
 it('filters the entire pipeline by exact owner including unassigned leads', function () {
     lead(['owner' => 'Ayu', 'stage' => 'deal', 'value' => 9_000_000]);
     lead(['owner' => 'Ayu Lestari']);
@@ -93,7 +133,7 @@ it('filters the entire pipeline by exact owner including unassigned leads', func
             ->where('columns.0.count', 0)->where('columns.4.rows.0.owner', 'Ayu'));
 });
 
-it('groups all matching leads before paging and sorts within the open group', function () {
+it('shows every matching group and sorts its rows independently of the other groups', function () {
     foreach (range(1, 7) as $i) {
         lead(['owner' => 'Ayu', 'value' => $i * 1_000_000]);
     }
@@ -107,19 +147,47 @@ it('groups all matching leads before paging and sorts within the open group', fu
             ->where('totals.count', 10)->where('totals.value', 34_000_000)
             ->where('groups.0.label', 'Ayu')->where('groups.0.count', 7)
             ->where('groups.0.value', 28_000_000)->where('groups.2.key', 'tanpa')
-            ->where('groups.2.count', 2)->where('filters.bagian', 'Ayu')
-            ->where('rows.total', 7)->has('rows.data', 2)->where('rows.data.0.value', 2_000_000));
+            ->where('groups.2.count', 2)->where('rows', null)
+            ->where('groups.0.rows.total', 7)->has('groups.0.rows.data', 2)
+            ->where('groups.0.rows.data.0.value', 2_000_000)
+            ->where('groups.1.rows.data.0.owner', 'Bayu')->has('groups.2.rows.data', 2));
     $this->get(route('leads', ['grup' => 'pj', 'bagian' => 'tanpa']))
-        ->assertInertia(fn ($page) => $page->where('rows.total', 2)->where('rows.data.0.owner', null));
+        ->assertInertia(fn ($page) => $page->where('groups.2.rows.total', 2)->where('groups.2.rows.data.0.owner', null));
     foreach (['tahap' => 'deal', 'layanan' => 'PPN', 'channel' => 'web'] as $grup => $bagian) {
         $this->get(route('leads', compact('grup', 'bagian')))->assertInertia(fn ($page) => $page
-            ->has('groups', 2)->where('filters.bagian', $bagian)
-            ->where('rows.total', 1)->where('rows.data.0.owner', 'Bayu'));
+            ->has('groups', 2)->where('groups.1.key', $bagian)
+            ->has('groups.0.rows.data', 5)->where('groups.0.rows.total', 9)
+            ->where('groups.1.rows.total', 1)->where('groups.1.rows.data.0.owner', 'Bayu'));
     }
     $this->get(route('leads', ['grup' => 'pj', 'bagian' => 'Ayu', 'channel' => 'web']))
-        ->assertInertia(fn ($page) => $page->has('groups', 1)->where('filters.bagian', 'Bayu'));
+        ->assertInertia(fn ($page) => $page->has('groups', 1)->where('groups.0.key', 'Bayu'));
     $this->get(route('leads', ['grup' => 'unknown']))
         ->assertInertia(fn ($page) => $page->where('groups', [])->where('rows.total', 10));
+});
+
+it('paginates multiple groups at once and clamps each page to its own results', function () {
+    foreach (['Ayu Putri', 'Bayu'] as $owner) {
+        foreach (range(1, 12) as $value) {
+            lead(compact('owner', 'value'));
+        }
+    }
+    lead(['owner' => null]);
+    $filters = ['grup' => 'pj', 'urut' => 'nilai'];
+
+    $this->get(route('leads', $filters))->assertInertia(fn ($page) => $page
+        ->where('totals.count', 25)->has('groups', 3)
+        ->has('groups.0.rows.data', 5)->where('groups.0.rows.data.0.value', 12)
+        ->has('groups.1.rows.data', 5)->where('groups.1.rows.data.0.value', 12)
+        ->has('groups.2.rows.data', 1));
+
+    $this->get(route('leads', $filters + ['halaman' => ['Ayu Putri' => 2, 'Bayu' => 99]]))
+        ->assertInertia(fn ($page) => $page
+            ->where('totals.count', 25)->where('groups.0.count', 12)
+            ->where('groups.0.rows.current', 2)->where('groups.0.rows.from', 6)
+            ->where('groups.0.rows.data.0.owner', 'Ayu Putri')->where('groups.0.rows.data.0.value', 7)
+            ->where('groups.1.rows.current', 3)->where('groups.1.rows.to', 12)
+            ->where('groups.1.rows.data.0.owner', 'Bayu')->where('groups.1.rows.data.0.value', 2)
+            ->where('groups.2.rows.current', 1)->has('groups.2.rows.data', 1));
 });
 
 it('leaves running clients to the Clients page', function () {
@@ -305,9 +373,78 @@ it('stores a lead with its history and first note', function () {
     Storage::disk('local')->assertExists($lead->attachments->first()->path);
 });
 
-it('rejects a lead without the four facts it cannot do without', function () {
+it('creates leads without a business prefix when no entity is supplied', function (array $optional) {
+    $this->post(route('leads.store'), $optional + [
+        'company' => 'Rumah Mentari', 'pic' => 'Wulan', 'channel' => 'whatsapp',
+        'service' => 'PPN', 'stage' => 'lead', 'entered_at' => today()->toDateString(),
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $lead = Lead::sole();
+    expect($lead->entity)->toBeNull()->and($lead->displayName())->toBe('Rumah Mentari');
+    $this->get(route('leads.show', $lead))->assertInertia(fn ($page) => $page
+        ->where('lead.entity', null)->where('lead.company', 'Rumah Mentari'));
+    $this->get(route('leads'))->assertInertia(fn ($page) => $page
+        ->where('rows.data.0.company', 'Rumah Mentari'));
+})->with(['omitted' => [[]], 'cleared' => [['entity' => '']], 'null' => [['entity' => null]]]);
+
+it('can clear an existing prefix and select another without changing the client name', function () {
+    $lead = lead();
+    $data = $lead->only(['company', 'pic', 'channel', 'service', 'stage'])
+        + ['entered_at' => $lead->entered_at->toDateString()];
+    $url = route('leads.update', $lead);
+    $this->post($url, $data)->assertSessionHasNoErrors();
+    expect($lead->refresh()->entity)->toBe('PT');
+
+    $this->post($url, ['entity' => ''] + $data)->assertSessionHasNoErrors();
+    $this->get(route('leads.edit', $lead))->assertInertia(fn ($page) => $page
+        ->where('lead.entity', null)->where('lead.company', 'Sinar Rejeki'));
+    expect($lead->refresh()->displayName())->toBe('Sinar Rejeki');
+
+    $this->post($url, ['entity' => 'CV'] + $data)->assertSessionHasNoErrors();
+    expect($lead->refresh()->displayName())->toBe('CV Sinar Rejeki');
+    $this->post($url, ['entity' => 'invalid'] + $data)->assertSessionHasErrors('entity');
+    expect($lead->refresh()->entity)->toBe('CV');
+});
+
+it('allows a lead or active client without a named contact', function (string $stage, array $contact) {
+    $this->post(route('leads.store'), $contact + [
+        'company' => 'Rumah Mentari', 'channel' => 'whatsapp', 'service' => 'PPN',
+        'stage' => $stage, 'entered_at' => today()->toDateString(), 'phone' => '08123456789',
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $lead = Lead::sole();
+    expect($lead->pic)->toBeNull()->and($lead->phone)->toBe('08123456789');
+    $this->get(route('leads.show', $lead))->assertInertia(fn ($page) => $page
+        ->where('lead.pic', null)->where('lead.phone', '08123456789'));
+    $this->get(route($stage === 'client' ? 'clients' : 'leads'))->assertInertia(fn ($page) => $page
+        ->where('rows.data.0.pic', null));
+})->with([
+    'omitted' => ['lead', []],
+    'blank' => ['lead', ['pic' => '   ']],
+    'active client' => ['client', ['pic' => null]],
+]);
+
+it('can clear and refill the client contact independently of the team member', function () {
+    $lead = lead(['owner' => 'Rani', 'pic_role' => 'Direktur']);
+    $url = route('leads.update', $lead);
+    $data = $lead->only(['company', 'channel', 'service', 'stage'])
+        + ['entered_at' => $lead->entered_at->toDateString()];
+
+    $this->post($url, $data)->assertSessionHasNoErrors();
+    expect($lead->refresh()->pic)->toBe('Dewi Wijaya');
+    $this->post($url, ['pic' => ''] + $data)->assertSessionHasNoErrors();
+    expect($lead->refresh())->pic->toBeNull()->owner->toBe('Rani')->pic_role->toBe('Direktur');
+    $this->get(route('leads.edit', $lead))->assertInertia(fn ($page) => $page->where('lead.pic', null));
+
+    $this->post($url, ['pic' => 'Wulan'] + $data)->assertSessionHasNoErrors();
+    $this->post($url, ['pic' => str_repeat('A', 81)] + $data)->assertSessionHasErrors('pic');
+    expect($lead->refresh()->pic)->toBe('Wulan');
+});
+
+it('still requires the core lead fields without requiring a contact name', function () {
     $this->post(route('leads.store'), ['entity' => 'PT'])
-        ->assertSessionHasErrors(['company', 'pic', 'channel', 'service', 'entered_at']);
+        ->assertSessionHasErrors(['company', 'channel', 'service', 'stage', 'entered_at'])
+        ->assertSessionDoesntHaveErrors('pic');
 });
 
 it('refuses a gated stage move with no document', function () {
@@ -635,6 +772,46 @@ it('keeps closed leads off the board and out of the stalled count', function () 
         ->assertInertia(fn ($page) => $page->where('columns.4.count', 1));
 });
 
+it('keeps archived leads out of active rows, groups, cards and totals even on old links', function () {
+    $active = lead(['owner' => 'Ayu']);
+    $closed = lead(['owner' => 'Ayu', 'value' => 15_000_000]);
+    $this->post(route('leads.closure.store', $closed), ['reason' => 'ditolak'])->assertRedirect();
+
+    $filters = ['pj' => 'Ayu', 'tampil' => 'semua', 'periode' => 'semua', 'q' => 'Sinar'];
+    $this->get(route('leads', $filters))->assertInertia(fn ($page) => $page
+        ->where('filters.tampil', 'aktif')
+        ->where('rows.total', 1)->where('rows.data.0.id', $active->id)
+        ->where('totals.value', 40_000_000)->where('closedCount', 1));
+    $this->get(route('leads', $filters + ['grup' => 'pj']))->assertInertia(fn ($page) => $page
+        ->where('groups.0.count', 1)->where('groups.0.value', 40_000_000)
+        ->has('groups.0.rows.data', 1)->where('groups.0.rows.data.0.id', $active->id));
+    $this->get(route('leads', $filters + ['view' => 'papan']))->assertInertia(fn ($page) => $page
+        ->where('columns.0.count', 1)->where('columns.0.value', 40_000_000)
+        ->has('columns.0.rows', 1)->where('columns.0.rows.0.id', $active->id));
+
+    $this->get(route('leads', ['tampil' => 'tutup'] + $filters))->assertInertia(fn ($page) => $page
+        ->where('rows.total', 1)->where('rows.data.0.id', $closed->id)
+        ->where('totals.value', 15_000_000));
+
+    $this->delete(route('leads.closure.destroy', $closed))->assertRedirect();
+    $this->get(route('leads', $filters))->assertInertia(fn ($page) => $page
+        ->where('rows.total', 2)->where('totals.value', 55_000_000)->where('closedCount', 0));
+});
+
+it('returns to the last available page after closing the only row on the next page', function () {
+    foreach (range(1, 5) as $i) {
+        lead(['owner' => 'Ayu']);
+    }
+    $last = lead(['owner' => 'Ayu']);
+    lead(['owner' => 'Bayu']);
+    $url = route('leads', ['grup' => 'pj', 'bagian' => 'Ayu', 'page' => 2]);
+    $this->get($url)->assertInertia(fn ($page) => $page->where('groups.0.rows.data.0.id', $last->id));
+    $this->post(route('leads.closure.store', $last), ['reason' => 'ditolak'])->assertRedirect();
+    $this->get($url)->assertInertia(fn ($page) => $page
+        ->where('groups.0.rows.current', 1)->where('groups.0.rows.last', 1)->where('groups.0.rows.total', 5)
+        ->has('groups.0.rows.data', 5)->where('totals.count', 6));
+});
+
 it('shows what stopped, filtered by the stage it stopped at', function () {
     $one = lead(['stage' => 'proposal']);
     $two = lead(['company' => 'Bumi Artha', 'stage' => 'kontak']);
@@ -646,6 +823,9 @@ it('shows what stopped, filtered by the stage it stopped at', function () {
     $this->get(route('leads', ['tampil' => 'tutup']))
         ->assertInertia(fn ($page) => $page
             ->where('totals.count', 2)
+            ->where('stages.0.count', 1)
+            ->where('stages.1.count', 0)
+            ->where('stages.3.count', 0)
             ->where('rows.data.0.status', Lead::CLOSED)
         );
 
@@ -696,6 +876,88 @@ it('reopens a lead with its clock starting again from today', function () {
         // The closure leaves a trace once its columns are cleared.
         ->and($lead->notes->first()->body)->toContain('belum butuh sekarang');
 });
+
+it('archives every closed lead by closure date including older entries and former clients', function () {
+    lead();
+    $old = lead(['entered_at' => '2025-03-01', 'status' => Lead::CLOSED, 'closed_at' => '2026-07-10', 'closed_reason' => 'ditolak']);
+    $recent = lead(['entered_at' => '2025-04-08', 'stage' => 'client', 'status' => Lead::CLOSED, 'closed_at' => '2026-08-19', 'closed_reason' => 'hilang_kontak']);
+    lead(['status' => Lead::CLOSED, 'closed_at' => null, 'closed_reason' => null]);
+
+    $this->get(route('leads.archive'))->assertInertia(fn ($page) => $page
+        ->component('lead-archive')->where('period.key', 'semua')
+        ->where('counts.archivedLeads', 3)->where('counts.leads', 1)
+        ->where('reasonCounts.semua', 3)->where('reasonCounts.ditolak', 1)
+        ->has('rows', 3)->where('rows.0.id', $recent->id)->where('rows.1.id', $old->id)
+        ->where('rows.2.closedAt', null));
+    $this->get(route('leads.archive', ['periode' => 'bulan-ini']))->assertInertia(fn ($page) => $page
+        ->has('rows', 1)->where('rows.0.id', $recent->id));
+});
+
+it('combines archive search and filters and keeps the counts for the other reasons', function () {
+    $closed = ['status' => Lead::CLOSED, 'closed_at' => '2026-07-31', 'closed_note' => 'Minta kabar lagi',
+        'closed_reason' => 'ditolak', 'owner' => 'Ayu', 'stage' => 'proposal'];
+    $match = lead($closed);
+    lead(['closed_reason' => 'belum_butuh'] + $closed);
+    lead(['owner' => null] + $closed);
+    lead(['stage' => 'kontak'] + $closed);
+    lead(['closed_at' => '2026-08-01'] + $closed);
+    lead(['closed_note' => ''] + $closed);
+    lead(['owner' => 'Ayu', 'stage' => 'proposal', 'pic' => 'Minta kabar lagi']);
+
+    $this->get(route('leads.archive', [
+        'q' => 'kabar', 'tahap' => 'proposal', 'pj' => 'Ayu', 'alasan' => 'ditolak',
+        'periode' => 'khusus', 'dari' => '2026-07-31', 'sampai' => '2026-07-31',
+    ]))->assertInertia(fn ($page) => $page
+        ->where('reasonCounts.semua', 2)->where('reasonCounts.belum_butuh', 1)
+        ->where('pagination.total', 1)->where('rows.0.id', $match->id)
+        ->where('rows.0.closedNote', 'Minta kabar lagi'));
+    $this->get(route('leads.archive', ['pj' => 'tanpa']))->assertInertia(fn ($page) => $page
+        ->has('rows', 1)->where('rows.0.owner', null));
+});
+
+it('offers undo once and preserves the closing note and date after restoring the lead', function () {
+    $item = lead(['stage' => 'proposal', 'entered_at' => '2025-01-01']);
+    $this->post(route('leads.closure.store', $item), ['reason' => 'ditolak', 'note' => 'Memilih vendor lain.'])->assertRedirect();
+    $this->withHeaders(inertiaHeaders())->get(route('leads.show', $item))
+        ->assertJsonPath('flash.undoLeadClosure', $item->id);
+    $this->get(route('leads.archive'))->assertJsonMissingPath('flash.undoLeadClosure')
+        ->assertJsonPath('props.rows.0.id', $item->id);
+
+    $this->from(route('leads.archive'))->delete(route('leads.closure.destroy', $item))->assertRedirect(route('leads.archive'));
+    $this->delete(route('leads.closure.destroy', $item))->assertRedirect();
+    $item->refresh();
+    expect($item->status)->toBe(Lead::ACTIVE)
+        ->and($item->stage)->toBe('proposal')
+        ->and($item->stageEvents)->toHaveCount(1)
+        ->and($item->notes)->toHaveCount(1)
+        ->and($item->notes->first()->body)->toContain('20 Agustus 2026', 'ditolak', 'Memilih vendor lain.');
+    $this->get(route('leads.archive'))->assertJsonPath('props.rows', [])->assertJsonPath('props.counts.archivedLeads', 0);
+    $this->get(route('leads', ['view' => 'papan', 'periode' => 'semua']))->assertJsonPath('props.columns.3.rows.0.id', $item->id);
+});
+
+it('keeps the last valid archive page after restoring the only lead on page two', function () {
+    foreach (range(1, 16) as $i) {
+        lead(['status' => Lead::CLOSED, 'closed_at' => '2026-08-10']);
+    }
+
+    $url = route('leads.archive', ['page' => 2]);
+    $this->get($url)->assertInertia(fn ($page) => $page
+        ->where('pagination.current', 2)->where('pagination.total', 16)->has('rows', 1));
+    $this->delete(route('leads.closure.destroy', Lead::oldest('id')->first()))->assertRedirect();
+    $this->get($url)->assertInertia(fn ($page) => $page
+        ->where('pagination.current', 1)->where('pagination.last', 1)->has('rows', 15));
+});
+
+it('applies lead module permissions to the archive and to recovery', function (string $level, int $expected) {
+    $this->actingAs(User::factory()->create(['access_role' => null]));
+    $item = lead(['status' => Lead::CLOSED, 'closed_reason' => 'hilang_kontak']);
+    DB::table('role_permissions')->where('role', 'none')->update([
+        'permissions' => json_encode(['leads' => $level], JSON_THROW_ON_ERROR),
+    ]);
+    $this->get(route('leads.archive'))->assertStatus($expected);
+    $this->delete(route('leads.closure.destroy', $item))->assertForbidden();
+    expect($item->fresh()->isClosed())->toBeTrue();
+})->with([['view', 200], ['off', 403]]);
 
 it('tells the dashboard where leads are being lost', function () {
     $one = lead(['stage' => 'proposal']);

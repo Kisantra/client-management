@@ -11,8 +11,10 @@ use App\Models\User;
 use App\Notifications\ContentStatusChanged;
 use App\Support\ContentPlan;
 use App\Support\Month;
+use App\Support\NotificationFeed;
 use App\Support\Period;
 use App\Support\ReleasedPosts;
+use App\Support\RolePermissions;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -78,7 +80,7 @@ class ContentController extends Controller
         $matching = $this->matching($filters, $month, period: $period);
 
         $items = (clone $matching)
-            ->withCount([
+            ->withCount(! RolePermissions::visible('leads') ? [] : [
                 'leads',
                 'leads as clients_count' => fn (Builder $query) => $query
                     ->where('status', 'aktif')
@@ -138,6 +140,9 @@ class ContentController extends Controller
                 ->pluck('owner')
                 ->all(),
             'items' => $items,
+            'commentActivity' => fn () => NotificationFeed::commentActivity(
+                $request->user(), [...array_column($items, 'id'), $request->integer('konten')],
+            ),
             /*
              | The days the month already owns — national days and the tax
              | deadlines — so nobody plans a hard sell onto a holiday or
@@ -256,7 +261,7 @@ class ContentController extends Controller
      */
     private function detail(Content $content): array
     {
-        $content->load(['statusEvents', 'links'])->loadCount([
+        $content->load(['statusEvents', 'links'])->loadCount(! RolePermissions::visible('leads') ? [] : [
             'leads',
             'leads as clients_count' => fn (Builder $query) => $query
                 ->where('status', 'aktif')
@@ -284,7 +289,7 @@ class ContentController extends Controller
              | brought in. A piece that worked can have a hundred; the page
              | shows the latest and points at the list for the rest.
              */
-            'leads' => $content->leads()
+            'leads' => ! RolePermissions::visible('leads') ? [] : $content->leads()
                 ->orderByDesc('entered_at')
                 ->orderByDesc('id')
                 ->limit(self::LEADS_SHOWN)
@@ -303,7 +308,7 @@ class ContentController extends Controller
              | Empty when nothing is linked, or when the links point somewhere
              | Performa does not follow, and the panel then says nothing.
              */
-            'live' => collect($content->linkMap())
+            'live' => ! RolePermissions::visible('performance') ? [] : collect($content->linkMap())
                 ->map(fn (string $url) => ReleasedPosts::find($url))
                 ->filter()
                 ->values()
@@ -350,7 +355,8 @@ class ContentController extends Controller
         // The edit form is the other door into the QA flow; it rings the same bell.
         if ($content->status !== $wasStatus) {
             Notification::send(
-                User::where('id', '!=', $request->user()->id)->get(),
+                User::where('is_active', true)->where('id', '!=', $request->user()->id)->get()
+                    ->filter(fn (User $user) => (RolePermissions::forUser($user)['content'] ?? 'off') !== 'off'),
                 new ContentStatusChanged(
                     $request->user()->name,
                     $content->id,

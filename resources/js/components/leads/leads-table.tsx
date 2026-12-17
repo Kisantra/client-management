@@ -5,7 +5,12 @@ import { LeadOwner } from '@/components/leads/lead-owner';
 import { StageMark, StalledMark } from '@/components/leads/stage-mark';
 import { SortHead } from '@/components/sort-head';
 import { CHANNEL_LABELS } from '@/data/dashboard';
-import { entryDate, relativeDays, shortRupiah } from '@/data/leads';
+import {
+    entryDate,
+    picAndService,
+    relativeDays,
+    shortRupiah,
+} from '@/data/leads';
 import type { Lead } from '@/data/leads';
 import { rowLink } from '@/lib/row-link';
 import { show as leadShow } from '@/routes/leads';
@@ -99,9 +104,9 @@ export function LeadsTable({ rows, sort, onSort }: Props) {
                                     </Link>
                                     <span
                                         className="block truncate text-xs text-muted-foreground"
-                                        title={`${lead.pic} · ${lead.service}`}
+                                        title={picAndService(lead)}
                                     >
-                                        {lead.pic} · {lead.service}
+                                        {picAndService(lead)}
                                     </span>
                                 </th>
                                 <td className="w-[11%] py-3 pr-4">

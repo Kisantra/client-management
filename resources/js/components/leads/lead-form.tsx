@@ -6,13 +6,16 @@ import { AttachmentField } from '@/components/leads/attachment-field';
 import type { Attachment } from '@/components/leads/attachment-field';
 import { ChannelIcon } from '@/components/leads/channel-icon';
 import { Field, FormSection } from '@/components/leads/form-field';
-import {
-    formatOfficeCoordinates,
-    parseOfficeCoordinates,
-} from '@/components/leads/office-coordinates';
 import type { OfficePoint } from '@/components/leads/office-coordinates';
-import { OfficeMap } from '@/components/leads/office-map';
+import { OfficeLocation } from '@/components/leads/office-location';
+import { ServicePicker } from '@/components/leads/service-picker';
+import {
+    initialServices,
+    serviceGroups,
+    servicePayload,
+} from '@/components/leads/service-selection';
 import { STAGE_DOT } from '@/components/leads/stage-mark';
+import { useOfficeLocation } from '@/components/leads/use-office-location';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -39,6 +42,8 @@ import {
     SIGNED_STAGES,
     TODAY,
 } from '@/data/leads';
+import type { OfficePrecision, ServiceChoices } from '@/data/leads';
+import { usePermissions } from '@/hooks/use-permissions';
 import { usePipeline, useStageLabels } from '@/hooks/use-pipeline';
 import { cn } from '@/lib/utils';
 import { clients, leads } from '@/routes';
@@ -84,9 +89,6 @@ function initialSource(lead: EditableLead | null): {
     return { pick: CUSTOM_SOURCE, custom: lead.source };
 }
 
-/** Chosen when the enquiry does not match any listed service. */
-const CUSTOM_SERVICE = '__lainnya__';
-
 const dateLabel = new Intl.DateTimeFormat('id-ID', {
     day: 'numeric',
     month: 'long',
@@ -95,9 +97,9 @@ const dateLabel = new Intl.DateTimeFormat('id-ID', {
 
 export type EditableLead = {
     id: number;
-    entity: string;
+    entity: string | null;
     company: string;
-    pic: string;
+    pic: string | null;
     picRole: string | null;
     phone: string | null;
     email: string | null;
@@ -105,11 +107,13 @@ export type EditableLead = {
     address: string | null;
     city: string | null;
     office: OfficePoint;
+    officePrecision: OfficePrecision;
     channel: ChannelKey;
     source: string | null;
     /** The piece on the calendar the source names, when it is one. */
     contentId: number | null;
     service: string;
+    serviceChoices: ServiceChoices;
     value: number;
     /** Null for a client engaged on the spot. */
     contractMonths: number | null;
@@ -127,6 +131,26 @@ type Errors = Partial<Record<string, string>>;
 const thousands = (digits: string) =>
     digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
+const estimateFormat = new Intl.NumberFormat('id-ID', {
+    notation: 'compact',
+    compactDisplay: 'long',
+    maximumFractionDigits: 12,
+});
+
+function estimateHint(amount: number) {
+    // Only repeat the amount when it reads naturally without rounding.
+    const parts = estimateFormat.formatToParts(amount);
+
+    if (
+        amount < 1_000 ||
+        parts.some(({ type, value }) => type === 'fraction' && value.length > 2)
+    ) {
+        return 'Total untuk semua layanan.';
+    }
+
+    return `${parts.map(({ value }) => value).join('')} rupiah`;
+}
+
 export function LeadForm({
     lead,
     services,
@@ -136,7 +160,7 @@ export function LeadForm({
     offer = null,
 }: {
     lead: EditableLead | null;
-    services: string[];
+    services: ServiceChoices;
     /** What is live on each publishing channel, from the calendar. */
     contents: Record<string, ContentOption[]>;
     /** Where a new lead starts. The Client page opens the form on 'client'. */
@@ -146,14 +170,17 @@ export function LeadForm({
     /** The offer template's name, when one exists to draft after saving. */
     offer?: string | null;
 }) {
+    const can = usePermissions();
     const { stages } = usePipeline();
     const stageLabels = useStageLabels();
 
     /* The real team, shared on every page: accounts plus the names the work
        already carries. A hardcoded list would go stale the day somebody joins. */
-    const team = usePage<SharedProps>().props.team ?? [];
+    const team = (usePage<SharedProps>().props.team ?? []).filter(
+        (member) => member.assignable || member.name === lead?.owner,
+    );
 
-    const [entity, setEntity] = useState(lead?.entity ?? 'PT');
+    const [entity, setEntity] = useState(lead?.entity ?? '');
     const [company, setCompany] = useState(lead?.company ?? '');
     const [npwp, setNpwp] = useState(lead?.npwp ?? '');
     const [pic, setPic] = useState(lead?.pic ?? '');
@@ -161,28 +188,24 @@ export function LeadForm({
     const [phone, setPhone] = useState(lead?.phone ?? '');
     const [email, setEmail] = useState(lead?.email ?? '');
 
-    const [address, setAddress] = useState(lead?.address ?? '');
-    const [city, setCity] = useState(lead?.city ?? '');
-    const [coordinates, setCoordinates] = useState(() => ({
-        text: formatOfficeCoordinates(lead?.office ?? null),
-        recenter: false,
-    }));
-    const [coordinatesTouched, setCoordinatesTouched] = useState(false);
-    const office = parseOfficeCoordinates(coordinates.text);
-    const invalidCoordinates =
-        coordinates.text.trim() !== '' && office === null;
+    const location = useOfficeLocation(lead);
+    const {
+        address,
+        city,
+        point: office,
+        invalid: invalidCoordinates,
+    } = location;
     const coordinateMessage =
         'Masukkan lintang dari -90 sampai 90 dan bujur dari -180 sampai 180, misalnya -0.5022, 117.1536.';
 
-    // A service the firm has since renamed still has to edit cleanly.
-    const listed = lead === null || services.includes(lead.service);
-
-    const [service, setService] = useState(
-        lead === null ? '' : listed ? lead.service : CUSTOM_SERVICE,
+    const [choices, setChoices] = useState(() =>
+        initialServices(lead?.serviceChoices),
     );
-    const [customService, setCustomService] = useState(
-        lead === null || listed ? '' : lead.service,
-    );
+    const legacyService =
+        lead && !Object.keys(lead.serviceChoices).length
+            ? lead.service
+            : undefined;
+    const selected = serviceGroups(services, choices);
     const [attachments, setAttachments] = useState<Attachment[]>([]);
     const [value, setValue] = useState(
         lead?.value ? thousands(String(lead.value)) : '',
@@ -219,7 +242,7 @@ export function LeadForm({
 
     const [errors, setErrors] = useState<Errors>({});
     const officeError =
-        coordinatesTouched && invalidCoordinates
+        location.touched && invalidCoordinates
             ? coordinateMessage
             : (errors.office_lat ?? errors.office_lng);
     const [saving, setSaving] = useState(false);
@@ -231,8 +254,6 @@ export function LeadForm({
     const signed = SIGNED_STAGES.includes(stage);
     const months = signed ? Number(contractMonths) : 0;
     const startDate = contractStart ?? (lead ? TODAY : (entryAt ?? TODAY));
-    const resolvedService =
-        service === CUSTOM_SERVICE ? customService.trim() : service;
     const fullName = company ? `${entity} ${company}`.trim() : '';
 
     /*
@@ -259,6 +280,7 @@ export function LeadForm({
     const stageIndex = stages.findIndex((item) => item.key === stage);
     const proposalIndex = stages.findIndex((item) => item.key === 'proposal');
     const canOffer =
+        can('letters') &&
         !lead &&
         after !== 'surat' &&
         offer !== null &&
@@ -267,13 +289,15 @@ export function LeadForm({
 
     const saveLabel = saving
         ? 'Menyimpan…'
-        : offering
-          ? 'Simpan & buat penawaran'
-          : lead
-            ? 'Simpan Perubahan'
-            : creatingClient
-              ? 'Simpan Client'
-              : 'Simpan Lead';
+        : location.loading
+          ? 'Mencari lokasi…'
+          : offering
+            ? 'Simpan & buat penawaran'
+            : lead
+              ? 'Simpan Perubahan'
+              : creatingClient
+                ? 'Simpan Client'
+                : 'Simpan Lead';
 
     /*
      | The source is picked, not typed: a published piece from the calendar,
@@ -314,29 +338,27 @@ export function LeadForm({
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
 
+        if (location.loading) {
+            return;
+        }
+
         const next: Errors = {};
 
         if (invalidCoordinates) {
             next.office = coordinateMessage;
-            setCoordinatesTouched(true);
+            location.setTouched(true);
         }
 
         if (!company.trim()) {
             next.company = 'Nama client wajib diisi.';
         }
 
-        if (!pic.trim()) {
-            next.pic = 'Sebutkan siapa yang dihubungi di sisi client.';
-        }
-
         if (!channel) {
             next.channel = 'Pilih dari mana lead ini datang.';
         }
 
-        if (!service) {
-            next.service = 'Pilih layanan yang ditanyakan.';
-        } else if (service === CUSTOM_SERVICE && !customService.trim()) {
-            next.customService = 'Tuliskan nama layanannya.';
+        if (!selected.length && !legacyService) {
+            next.service = 'Pilih minimal satu layanan utama.';
         }
 
         if (email && !/^\S+@\S+\.\S+$/.test(email)) {
@@ -344,6 +366,21 @@ export function LeadForm({
         }
 
         setErrors(next);
+
+        if (selected.some((group) => group.error)) {
+            const field = event.currentTarget.querySelector<HTMLInputElement>(
+                '[data-subservice][aria-invalid="true"]',
+            );
+            const section = field?.closest('details');
+
+            if (section) {
+                section.open = true;
+            }
+
+            field?.focus();
+
+            return;
+        }
 
         if (Object.keys(next).length > 0) {
             toast.error('Beberapa isian belum lengkap', {
@@ -365,11 +402,14 @@ export function LeadForm({
             city: city.trim(),
             office_lat: office?.lat ?? '',
             office_lng: office?.lng ?? '',
+            office_precision: location.precision ?? '',
             channel,
             source: resolvedSource,
             content_id: contentId ?? '',
             entered_at: toIso(entryAt ?? TODAY),
-            service: resolvedService,
+            ...(selected.length
+                ? { services: servicePayload(services, selected) }
+                : { service: legacyService }),
             value: numericValue,
             contract_months: months > 0 ? months : '',
             contract_start: months > 0 ? toIso(startDate) : '',
@@ -390,10 +430,13 @@ export function LeadForm({
                 onError: (serverErrors) => {
                     setErrors({
                         ...serverErrors,
-                        customService:
-                            service === CUSTOM_SERVICE
-                                ? serverErrors.service
-                                : undefined,
+                        service:
+                            serverErrors.service ??
+                            Object.entries(serverErrors).find(
+                                ([key]) =>
+                                    key === 'services' ||
+                                    key.startsWith('services.'),
+                            )?.[1],
                     });
 
                     toast.error('Belum bisa disimpan', {
@@ -445,10 +488,10 @@ export function LeadForm({
                         </h1>
                         <p className="mt-1 text-sm text-muted-foreground">
                             {lead
-                                ? `Mengubah ${entity} ${lead.company}. Perpindahan tahap dari sini tercatat di perjalanan lead.`
+                                ? `Mengubah ${[lead.entity, lead.company].filter(Boolean).join(' ')}. Perpindahan tahap dari sini tercatat di perjalanan lead.`
                                 : creatingClient
                                   ? 'Client yang sudah berjalan sebelum sistem ini dipakai. Ia masuk langsung ke tahap Client aktif, terhitung sejak tanggal yang dipilih di bawah.'
-                                  : 'Hanya nama client, PIC, asal, dan layanan yang wajib — sisanya bisa dilengkapi belakangan.'}
+                                  : 'Isi nama client, asal lead, dan layanan. Detail lainnya bisa dilengkapi nanti.'}
                         </p>
                     </div>
 
@@ -457,7 +500,7 @@ export function LeadForm({
                             size="lg"
                             type="submit"
                             className="shadow-teal"
-                            disabled={saving}
+                            disabled={saving || location.loading}
                         >
                             <Check strokeWidth={2.5} aria-hidden />
                             {saveLabel}
@@ -472,20 +515,36 @@ export function LeadForm({
                     <div className="flex min-w-0 flex-col gap-5">
                         <FormSection
                             title="Client"
-                            description="Siapa yang menghubungi, dan atas nama badan usaha apa."
+                            description="Nama client dan kontak yang bisa dihubungi."
                         >
-                            <Field id="entity" label="Badan usaha">
+                            <Field
+                                id="entity"
+                                label="Badan usaha"
+                                optional
+                                error={errors.entity}
+                            >
                                 <Select
                                     value={entity}
-                                    onValueChange={setEntity}
+                                    onValueChange={(value) =>
+                                        setEntity(value === 'none' ? '' : value)
+                                    }
                                 >
                                     <SelectTrigger
                                         id="entity"
                                         className="w-full"
+                                        aria-invalid={Boolean(errors.entity)}
+                                        aria-describedby={
+                                            errors.entity
+                                                ? 'entity-error'
+                                                : undefined
+                                        }
                                     >
-                                        <SelectValue />
+                                        <SelectValue placeholder="Pilih badan usaha" />
                                     </SelectTrigger>
                                     <SelectContent>
+                                        <SelectItem value="none">
+                                            Kosongkan pilihan
+                                        </SelectItem>
                                         {ENTITIES.map((item) => (
                                             <SelectItem key={item} value={item}>
                                                 {item}
@@ -499,7 +558,11 @@ export function LeadForm({
                                 id="company"
                                 label="Nama client"
                                 error={errors.company}
-                                hint="Tanpa PT/CV — bagian itu sudah dipilih di sebelah."
+                                hint={
+                                    entity
+                                        ? `Tidak perlu menulis ${entity} lagi di nama client.`
+                                        : 'Nama ditampilkan tanpa awalan.'
+                                }
                             >
                                 <Input
                                     id="company"
@@ -520,6 +583,7 @@ export function LeadForm({
                             <Field
                                 id="pic"
                                 label="PIC di sisi client"
+                                optional
                                 error={errors.pic}
                             >
                                 <Input
@@ -605,77 +669,10 @@ export function LeadForm({
                             </Field>
                         </FormSection>
 
-                        <FormSection
-                            title="Lokasi kantor"
-                            description="Kalau client punya kantor yang bisa dikunjungi, tandai titiknya. Seluruh bagian ini opsional."
-                        >
-                            <Field
-                                id="address"
-                                label="Alamat kantor"
-                                optional
-                                className="sm:col-span-2"
-                            >
-                                <Input
-                                    id="address"
-                                    value={address}
-                                    onChange={(event) =>
-                                        setAddress(event.target.value)
-                                    }
-                                    placeholder="Jl. Ahmad Yani No. 12, Ruko Blok B"
-                                />
-                            </Field>
-
-                            <Field id="city" label="Kota" optional>
-                                <Input
-                                    id="city"
-                                    value={city}
-                                    onChange={(event) =>
-                                        setCity(event.target.value)
-                                    }
-                                    placeholder="Samarinda"
-                                />
-                            </Field>
-
-                            <Field
-                                id="office-coordinates"
-                                label="Koordinat kantor"
-                                optional
-                                hint="Ketik atau tempel lintang, lalu bujur. Peta akan berpindah ke titiknya."
-                                error={officeError}
-                            >
-                                <Input
-                                    id="office-coordinates"
-                                    value={coordinates.text}
-                                    onChange={(event) =>
-                                        setCoordinates({
-                                            text: event.target.value,
-                                            recenter: true,
-                                        })
-                                    }
-                                    onBlur={() => setCoordinatesTouched(true)}
-                                    placeholder="-0.5022, 117.1536"
-                                    autoComplete="off"
-                                    spellCheck={false}
-                                    aria-invalid={Boolean(officeError)}
-                                    aria-describedby={
-                                        officeError
-                                            ? 'office-coordinates-error'
-                                            : 'office-coordinates-hint'
-                                    }
-                                />
-                            </Field>
-                            <OfficeMap
-                                className="sm:col-span-2"
-                                point={office}
-                                recenter={coordinates.recenter}
-                                onChange={(point) =>
-                                    setCoordinates({
-                                        text: formatOfficeCoordinates(point),
-                                        recenter: false,
-                                    })
-                                }
-                            />
-                        </FormSection>
+                        <OfficeLocation
+                            location={location}
+                            error={officeError}
+                        />
 
                         <FormSection
                             title="Asal lead"
@@ -846,100 +843,94 @@ export function LeadForm({
 
                         <FormSection
                             title="Kebutuhan"
-                            description="Apa yang ditanyakan, dan seberapa besar potensinya."
+                            description="Pilih satu atau beberapa layanan utama. Untuk sublayanan, pilih dari daftar atau ketik sendiri."
                         >
-                            <Field
-                                id="service"
-                                label="Layanan yang ditanyakan"
+                            <ServicePicker
+                                catalog={services}
+                                groups={selected}
+                                legacy={legacyService}
                                 error={errors.service}
-                            >
-                                <Select
-                                    value={service}
-                                    onValueChange={setService}
-                                >
-                                    <SelectTrigger
-                                        id="service"
-                                        className="w-full"
-                                        aria-invalid={Boolean(errors.service)}
-                                    >
-                                        <SelectValue placeholder="Pilih layanan" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {services.map((item) => (
-                                            <SelectItem key={item} value={item}>
-                                                {item}
-                                            </SelectItem>
-                                        ))}
-                                        <SelectItem value={CUSTOM_SERVICE}>
-                                            Lainnya…
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </Field>
+                                onChange={(main, input) => {
+                                    setChoices((current) => {
+                                        const next = { ...current };
 
-                            {service === CUSTOM_SERVICE ? (
+                                        if (input) {
+                                            next[main] = input;
+                                        } else {
+                                            delete next[main];
+                                        }
+
+                                        return next;
+                                    });
+
+                                    if (errors.service) {
+                                        setErrors((current) => ({
+                                            ...current,
+                                            service: undefined,
+                                        }));
+                                    }
+                                }}
+                            />
+
+                            <div className="@container min-w-0 border-t border-border pt-4 sm:col-span-2">
                                 <Field
-                                    id="custom-service"
-                                    label="Nama layanan"
-                                    error={errors.customService}
-                                    hint="Tulis apa adanya; daftar di atas bisa ditambah nanti."
+                                    id="value"
+                                    label="Estimasi nilai"
+                                    optional
+                                    className="@min-[32rem]:grid @min-[32rem]:grid-cols-2 @min-[32rem]:gap-x-4 @min-[32rem]:gap-y-1"
+                                    hint={estimateHint(numericValue)}
+                                    error={errors.value}
                                 >
-                                    <Input
-                                        id="custom-service"
-                                        value={customService}
-                                        onChange={(event) =>
-                                            setCustomService(event.target.value)
-                                        }
-                                        placeholder="Pendampingan pemeriksaan pajak"
-                                        autoFocus
-                                        aria-invalid={Boolean(
-                                            errors.customService,
+                                    <label
+                                        htmlFor="value"
+                                        className={cn(
+                                            'flex h-12 min-w-0 cursor-text self-stretch overflow-hidden rounded-md border border-input transition-colors focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 @min-[32rem]:row-span-2 @min-[32rem]:self-center',
+                                            errors.value &&
+                                                'border-destructive focus-within:border-destructive focus-within:ring-destructive/20',
                                         )}
-                                        aria-describedby={
-                                            errors.customService
-                                                ? 'custom-service-error'
-                                                : 'custom-service-hint'
-                                        }
-                                    />
-                                </Field>
-                            ) : null}
-
-                            <Field
-                                id="value"
-                                label="Estimasi nilai"
-                                optional
-                                hint={
-                                    numericValue > 0
-                                        ? `Terbaca ${shortRupiah(numericValue)}`
-                                        : 'Perkiraan kasar sudah cukup; bisa diubah kapan saja.'
-                                }
-                            >
-                                <div className="relative">
-                                    <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-semibold text-muted-foreground">
-                                        Rp
-                                    </span>
-                                    <Input
-                                        id="value"
-                                        inputMode="numeric"
-                                        value={value}
-                                        onChange={(event) =>
-                                            setValue(
-                                                thousands(
-                                                    event.target.value.replace(
-                                                        /\D/g,
-                                                        '',
+                                    >
+                                        <span
+                                            aria-hidden
+                                            className="flex w-12 shrink-0 items-center justify-center border-r border-input bg-neutral-soft text-sm font-bold text-secondary-foreground"
+                                        >
+                                            Rp
+                                        </span>
+                                        <Input
+                                            id="value"
+                                            inputMode="numeric"
+                                            value={value}
+                                            onChange={(event) => {
+                                                setValue(
+                                                    thousands(
+                                                        event.target.value.replace(
+                                                            /\D/g,
+                                                            '',
+                                                        ),
                                                     ),
-                                                ),
-                                            )
-                                        }
-                                        placeholder="65.000.000"
-                                        className="pl-9"
-                                        aria-describedby="value-hint"
-                                    />
-                                </div>
-                            </Field>
+                                                );
 
-                            {lead ? null : (
+                                                if (errors.value) {
+                                                    setErrors((current) => ({
+                                                        ...current,
+                                                        value: undefined,
+                                                    }));
+                                                }
+                                            }}
+                                            placeholder="0"
+                                            className="h-full flex-1 rounded-none border-0 px-3 text-right text-lg font-bold shadow-none placeholder:font-medium focus-visible:ring-0 aria-invalid:ring-0 md:text-lg"
+                                            data-numeric
+                                            aria-invalid={!!errors.value}
+                                            aria-describedby={
+                                                errors.value
+                                                    ? 'value-error'
+                                                    : 'value-hint'
+                                            }
+                                        />
+                                    </label>
+                                </Field>
+                            </div>
+
+                            {lead || !can('leads') ? null : (
                                 <Field
                                     id="note"
                                     label="Catatan awal"
@@ -959,22 +950,24 @@ export function LeadForm({
                                 </Field>
                             )}
 
-                            <Field
-                                id="attachments"
-                                label="Lampiran"
-                                optional
-                                className="sm:col-span-2"
-                                hint={
-                                    lead
-                                        ? 'Berkas baru masuk sebagai catatan; lampiran lama tetap di halaman lead.'
-                                        : undefined
-                                }
-                            >
-                                <AttachmentField
-                                    items={attachments}
-                                    onChange={setAttachments}
-                                />
-                            </Field>
+                            {can('leads') && (
+                                <Field
+                                    id="attachments"
+                                    label="Lampiran"
+                                    optional
+                                    className="sm:col-span-2"
+                                    hint={
+                                        lead
+                                            ? 'Berkas baru masuk sebagai catatan; lampiran lama tetap di halaman lead.'
+                                            : undefined
+                                    }
+                                >
+                                    <AttachmentField
+                                        items={attachments}
+                                        onChange={setAttachments}
+                                    />
+                                </Field>
+                            )}
                         </FormSection>
 
                         <FormSection
@@ -1258,8 +1251,8 @@ export function LeadForm({
                                             {numericValue > 0
                                                 ? shortRupiah(numericValue)
                                                 : 'Rp —'}
-                                        </span>{' '}
-                                        · {pic || 'PIC'}
+                                        </span>
+                                        {pic.trim() && ` · ${pic.trim()}`}
                                     </span>
                                     <span className="ml-auto shrink-0 text-muted-foreground">
                                         {lead ? '' : '0 hari'}
@@ -1287,8 +1280,24 @@ export function LeadForm({
                                     <dt className="text-muted-foreground">
                                         Layanan
                                     </dt>
-                                    <dd className="truncate font-bold">
-                                        {resolvedService || '—'}
+                                    <dd className="min-w-0 space-y-2 text-right font-bold">
+                                        {selected.length
+                                            ? selected.map(
+                                                  ({ main, subservices }) => (
+                                                      <div key={main}>
+                                                          {main}
+                                                          {subservices.length >
+                                                              0 && (
+                                                              <div className="mt-0.5 text-xs font-medium wrap-anywhere text-muted-foreground">
+                                                                  {subservices.join(
+                                                                      ', ',
+                                                                  )}
+                                                              </div>
+                                                          )}
+                                                      </div>
+                                                  ),
+                                              )
+                                            : legacyService || '—'}
                                     </dd>
                                 </div>
                                 {signed ? (
@@ -1353,7 +1362,7 @@ export function LeadForm({
                         size="lg"
                         type="submit"
                         className="flex-1 shadow-teal"
-                        disabled={saving}
+                        disabled={saving || location.loading}
                     >
                         <Check strokeWidth={2.5} aria-hidden />
                         {saveLabel}

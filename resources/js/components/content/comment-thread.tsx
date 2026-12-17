@@ -6,17 +6,19 @@ import {
     Send,
     Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import type { ContentComment } from '@/data/content';
 import { useInitials } from '@/hooks/use-initials';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import {
     destroy as destroyComment,
     store as storeComment,
     update as updateComment,
 } from '@/routes/content/comments';
+import { readComments } from '@/routes/notifications';
 
 const stamp = new Intl.DateTimeFormat('id-ID', {
     day: 'numeric',
@@ -33,16 +35,62 @@ const stamp = new Intl.DateTimeFormat('id-ID', {
 export function CommentThread({
     contentId,
     comments,
+    unread,
 }: {
     contentId: number;
     comments: ContentComment[];
+    unread: string[];
 }) {
+    const can = usePermissions();
     const open = comments.filter((comment) => !comment.resolved);
     const resolved = comments.filter((comment) => comment.resolved);
+    const thread = useRef<HTMLUListElement>(null);
+    const receipt = unread.slice(0, 100).join(',');
+
+    // A mounted tab may still be below the fold or in a background window.
+    useEffect(() => {
+        const first = thread.current?.firstElementChild;
+
+        if (!first || !receipt) {
+            return;
+        }
+
+        let visible = false;
+        let sent = false;
+        function markSeen() {
+            if (!visible || sent || document.hidden) {
+                return;
+            }
+
+            sent = true;
+            router.post(
+                readComments(contentId).url,
+                { ids: receipt.split(',') },
+                {
+                    async: true,
+                    only: ['notifications', 'commentActivity'],
+                    preserveScroll: true,
+                    preserveState: true,
+                    showProgress: false,
+                },
+            );
+        }
+        const observer = new IntersectionObserver(([entry]) => {
+            visible = entry.isIntersecting;
+            markSeen();
+        });
+        observer.observe(first);
+        document.addEventListener('visibilitychange', markSeen);
+
+        return () => {
+            observer.disconnect();
+            document.removeEventListener('visibilitychange', markSeen);
+        };
+    }, [contentId, receipt]);
 
     return (
         <div className="flex flex-col gap-4">
-            <Composer contentId={contentId} />
+            {can('content') && <Composer contentId={contentId} />}
 
             {comments.length === 0 ? (
                 <div className="flex flex-col items-center gap-3 py-8 text-center">
@@ -60,7 +108,7 @@ export function CommentThread({
                     </p>
                 </div>
             ) : (
-                <ul className="flex flex-col gap-4">
+                <ul ref={thread} className="flex flex-col gap-4">
                     {open.map((comment) => (
                         <CommentRow
                             key={comment.id}
@@ -160,6 +208,7 @@ function CommentRow({
     contentId: number;
     comment: ContentComment;
 }) {
+    const can = usePermissions();
     const initials = useInitials();
     const [busy, setBusy] = useState(false);
     const [confirming, setConfirming] = useState(false);
@@ -240,67 +289,69 @@ function CommentRow({
                     {comment.body}
                 </p>
 
-                <p className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={toggle}
-                        disabled={busy}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-neutral-soft px-2.5 py-1.5 text-xs font-bold text-secondary-foreground transition-colors hover:bg-primary-soft hover:text-primary-deep disabled:opacity-50"
-                    >
-                        {comment.resolved ? (
-                            <>
-                                <RotateCcw
-                                    className="size-3"
-                                    strokeWidth={2.5}
-                                    aria-hidden
-                                />
-                                Buka lagi
-                            </>
-                        ) : (
-                            <>
-                                <Check
-                                    className="size-3"
-                                    strokeWidth={2.5}
-                                    aria-hidden
-                                />
-                                Tandai selesai
-                            </>
-                        )}
-                    </button>
-
-                    {confirming ? (
-                        <>
-                            <button
-                                type="button"
-                                onClick={remove}
-                                disabled={busy}
-                                className="rounded-md bg-ink-panel px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-ink-panel/90 disabled:opacity-50"
-                            >
-                                Yakin hapus?
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setConfirming(false)}
-                                className="rounded-md px-2 py-1.5 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                                Batal
-                            </button>
-                        </>
-                    ) : (
+                {can('content') && (
+                    <p className="mt-1.5 flex flex-wrap items-center gap-2">
                         <button
                             type="button"
-                            onClick={() => setConfirming(true)}
-                            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-bold text-muted-foreground transition-colors hover:bg-neutral-soft hover:text-foreground"
+                            onClick={toggle}
+                            disabled={busy}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-neutral-soft px-2.5 py-1.5 text-xs font-bold text-secondary-foreground transition-colors hover:bg-primary-soft hover:text-primary-deep disabled:opacity-50"
                         >
-                            <Trash2
-                                className="size-3"
-                                strokeWidth={2}
-                                aria-hidden
-                            />
-                            Hapus
+                            {comment.resolved ? (
+                                <>
+                                    <RotateCcw
+                                        className="size-3"
+                                        strokeWidth={2.5}
+                                        aria-hidden
+                                    />
+                                    Buka lagi
+                                </>
+                            ) : (
+                                <>
+                                    <Check
+                                        className="size-3"
+                                        strokeWidth={2.5}
+                                        aria-hidden
+                                    />
+                                    Tandai selesai
+                                </>
+                            )}
                         </button>
-                    )}
-                </p>
+
+                        {confirming ? (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={remove}
+                                    disabled={busy}
+                                    className="rounded-md bg-ink-panel px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-ink-panel/90 disabled:opacity-50"
+                                >
+                                    Yakin hapus?
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setConfirming(false)}
+                                    className="rounded-md px-2 py-1.5 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
+                                >
+                                    Batal
+                                </button>
+                            </>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => setConfirming(true)}
+                                className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-bold text-muted-foreground transition-colors hover:bg-neutral-soft hover:text-foreground"
+                            >
+                                <Trash2
+                                    className="size-3"
+                                    strokeWidth={2}
+                                    aria-hidden
+                                />
+                                Hapus
+                            </button>
+                        )}
+                    </p>
+                )}
             </div>
         </li>
     );

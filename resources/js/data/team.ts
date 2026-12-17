@@ -6,6 +6,9 @@ export type TeamMember = {
     isYou: boolean;
     email: string | null;
     role: string | null;
+    accessRole: string | null;
+    /** Null for a PJ without a sign-in. */
+    isActive: boolean | null;
     /** ISO date the account was made; null without an account. */
     joinedAt: string | null;
     draft: number;

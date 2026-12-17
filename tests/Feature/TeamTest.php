@@ -3,14 +3,17 @@
 use App\Models\Content;
 use App\Models\Lead;
 use App\Models\LeadNote;
+use App\Models\Task;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Passkeys\Passkey;
+use Laravel\Passkeys\Passkeys;
 
 beforeEach(function () {
     // A Thursday, so the running week spans the 17th through the 23rd.
     Carbon::setTestNow(Carbon::parse('2026-08-20 10:00'));
-    $this->actor = User::factory()->create(['name' => 'Admin']);
+    $this->actor = User::factory()->create(['name' => 'Admin', 'access_role' => 'admin']);
     $this->actingAs($this->actor);
 });
 
@@ -325,4 +328,87 @@ it('asks for the email and the password together, and not an email in use', func
     ])->assertSessionHasErrors('email');
 
     expect(User::count())->toBe(1);
+});
+
+it('allows each approved access role to create and manage accounts', function (string $role) {
+    $this->actor->forceFill(['access_role' => $role])->save();
+    $this->get(route('team'))->assertInertia(fn ($page) => $page->where('canManage', true));
+    $this->post(route('team.store'), [
+        'name' => 'Indah', 'email' => 'indah@example.org', 'password' => 'aman-sekali',
+        'role' => 'Desainer', 'access_role' => 'manager',
+    ])->assertSessionHasNoErrors();
+    $person = User::where('name', 'Indah')->sole();
+    expect($person->role)->toBe('Desainer')->and($person->access_role)->toBe('manager');
+    $this->patch(route('team.update', $person), ['access_role' => 'direktur'])->assertSessionHasNoErrors();
+    $this->patch(route('team.status', $person), ['is_active' => false])->assertSessionHasNoErrors();
+    expect($person->refresh()->access_role)->toBe('direktur')->and($person->is_active)->toBeFalse();
+    $this->patch(route('team.status', $person), ['is_active' => true])->assertSessionHasNoErrors();
+    expect($person->refresh()->is_active)->toBeTrue();
+    $this->patch(route('team.update', $person), ['access_role' => 'owner'])->assertSessionHasErrors('access_role');
+    $this->patch(route('team.update', $person), ['access_role' => null])->assertSessionHasNoErrors();
+    expect($person->refresh()->access_role)->toBeNull()->and($person->role)->toBe('Desainer');
+})->with(['admin', 'direktur', 'manager']);
+
+it('keeps job titles and access separate and prevents self-promotion', function () {
+    $member = User::factory()->create(['role' => 'Admin']);
+    $this->actingAs($member)->get(route('team'))->assertInertia(fn ($page) => $page->where('canManage', false));
+    $this->post(route('team.store'))->assertForbidden();
+    $this->patch(route('team.update', $member), ['access_role' => 'admin'])->assertForbidden();
+    $this->patch(route('team.status', $this->actor), ['is_active' => false])->assertForbidden();
+    $this->delete(route('team.destroy', $this->actor))->assertForbidden();
+    $this->patch(route('team.pj.update'))->assertForbidden();
+    $this->delete(route('team.pj.destroy'))->assertForbidden();
+    $this->patch(route('profile.update'), [
+        'name' => $member->name, 'email' => $member->email, 'access_role' => 'admin',
+    ])->assertSessionHasNoErrors();
+    expect($member->refresh()->canManageTeam())->toBeFalse();
+});
+
+it('guards the current account and the last active manager', function () {
+    User::factory()->create(['access_role' => 'direktur', 'is_active' => false]);
+    $this->patch(route('team.status', $this->actor), ['is_active' => false])->assertSessionHasErrors('is_active');
+    $this->patch(route('team.update', $this->actor), ['access_role' => null])->assertSessionHasErrors('access_role');
+    $this->delete(route('profile.destroy'), ['password' => 'password'])->assertSessionHasErrors('password');
+    expect($this->actor->refresh()->canManageTeam())->toBeTrue();
+});
+
+it('retains existing work and excludes inactive accounts from new assignments', function () {
+    $member = User::factory()->create(['name' => 'Sari']);
+    $piece = teamPiece('Sari', 'review', '2026-08-20');
+    $lead = teamLead('Sari');
+    $data = ['title' => 'Brief', 'assigned_to' => $member->id, 'due_on' => '2026-08-20'];
+    $this->post(route('tasks.store'), $data)->assertSessionHasNoErrors();
+    $task = Task::sole();
+    $this->patch(route('team.status', $member), ['is_active' => false])->assertSessionHasNoErrors();
+
+    expect($piece->refresh()->owner)->toBe('Sari')->and($lead->refresh()->owner)->toBe('Sari')
+        ->and($task->refresh()->assigned_to)->toBe($member->id)->and($member->refresh()->remember_token)->toBeNull();
+    $this->get(route('team'))->assertInertia(fn ($page) => $page
+        ->where('members.0.isActive', false)->where('members.0.leadCount', 1)
+        ->where('members.0.contentCount', 1)->where('team.1.assignable', false));
+    $this->get(route('tasks'))->assertInertia(fn ($page) => $page->has('agenda.members', 1));
+    $this->post(route('tasks.store'), $data)->assertSessionHasErrors('assigned_to');
+    $this->patch(route('tasks.update', $task), $data)->assertSessionHasNoErrors();
+    $this->post(route('content.field.store', $piece), ['field' => 'owner', 'value' => 'Sari'])->assertSessionHasNoErrors();
+    $this->post(route('content.field.store', teamPiece(null, 'draft', '2026-08-21')), ['field' => 'owner', 'value' => 'Sari'])->assertSessionHasErrors('value');
+    $this->post(route('leads.store'), ['owner' => 'Sari'])->assertSessionHasErrors('owner');
+    $this->post(route('content.store'), ['owner' => 'Sari'])->assertSessionHasErrors('owner');
+    $this->patch(route('team.status', $member), ['is_active' => true])->assertSessionHasNoErrors();
+    $this->post(route('tasks.store'), $data)->assertSessionHasNoErrors();
+});
+
+it('blocks disabled accounts across sign-in paths and allows sign-in after reactivation', function () {
+    $user = User::factory()->create(['is_active' => false, 'access_role' => 'manager']);
+    $credentials = ['email' => $user->email, 'password' => 'password'];
+    $passkey = (new Passkey)->setRelation('user', $user);
+    expect(Passkeys::allowsLogin(request(), $passkey))->toBeFalse();
+    $this->actingAs($user)->get(route('dashboard'))->assertRedirect(route('login'));
+    $this->assertGuest();
+    $this->post(route('login'), $credentials)->assertSessionHasErrors('email');
+    $this->assertGuest();
+    $this->withSession(['login.id' => $user->id])->get(route('two-factor.login'))->assertRedirect(route('login'));
+    $this->actingAs($this->actor)->patch(route('team.status', $user), ['is_active' => true])->assertSessionHasNoErrors();
+    $this->post(route('logout'));
+    $this->post(route('login'), $credentials)->assertSessionHasNoErrors();
+    $this->assertAuthenticatedAs($user);
 });

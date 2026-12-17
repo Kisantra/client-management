@@ -506,7 +506,7 @@ class Report
                 'PIC' => (string) $lead->pic,
                 'Channel' => ContentPlan::channelLabel((string) $lead->channel),
                 'Asal' => (string) $lead->source,
-                'Layanan' => (string) $lead->service,
+                'Layanan' => $lead->serviceSummary(),
                 'Estimasi' => (string) $lead->value,
                 'Tahap' => Pipeline::label($lead->stage),
                 'Status' => $lead->status === Lead::ACTIVE ? 'aktif' : 'tidak lanjut',

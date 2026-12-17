@@ -349,6 +349,24 @@
 }
 
 @layer utilities {
+    @keyframes bell-ring {
+        0%,
+        100% {
+            transform: rotate(0);
+        }
+        16%,
+        48% {
+            transform: rotate(14deg);
+        }
+        32%,
+        64% {
+            transform: rotate(-12deg);
+        }
+        80% {
+            transform: rotate(5deg);
+        }
+    }
+
     /* One authored moment: content settles in on first paint, already visible. */
     @keyframes settle-in {
         from {
@@ -603,5 +621,38 @@
 
     &::-webkit-scrollbar {
         display: none;
+    }
+}
+
+/* Radix measures each navigation group, including permission-filtered rows. */
+@media (prefers-reduced-motion: no-preference) {
+    .nav-disclosure[data-state='open'] {
+        animation: nav-expand 180ms ease-out;
+    }
+
+    .nav-disclosure[data-state='closed'] {
+        animation: nav-collapse 150ms ease-out;
+    }
+
+    @keyframes nav-expand {
+        from {
+            height: 0;
+            overflow: hidden;
+        }
+        to {
+            height: var(--radix-collapsible-content-height);
+            overflow: hidden;
+        }
+    }
+
+    @keyframes nav-collapse {
+        from {
+            height: var(--radix-collapsible-content-height);
+            overflow: hidden;
+        }
+        to {
+            height: 0;
+            overflow: hidden;
+        }
     }
 }

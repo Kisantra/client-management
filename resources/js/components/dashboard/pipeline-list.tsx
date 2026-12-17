@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { cn } from '@/lib/utils';
 import { leads } from '@/routes';
+import { archive as leadArchive } from '@/routes/leads';
 
 export type PipelineStage = {
     key: string;
@@ -145,10 +146,9 @@ export function PipelineList({
                 ) : (
                     <>
                         <Link
-                            href={leads({
-                                query: { tampil: 'tutup', periode: 'semua' },
+                            href={leadArchive({
+                                query: { periode: 'bulan-ini' },
                             })}
-                            prefetch
                             className="font-bold text-foreground underline decoration-transparent underline-offset-4 transition-colors hover:text-primary-deep hover:decoration-current"
                         >
                             <span data-numeric>{closed.value}</span> lead tidak

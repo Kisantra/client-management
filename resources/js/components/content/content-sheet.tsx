@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import {
     BookMarked,
     CalendarDays,
@@ -14,7 +14,7 @@ import {
     UserRound,
     X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { channelNames } from '@/components/content/channel-marks';
 import { CommentThread } from '@/components/content/comment-thread';
 import {
@@ -50,6 +50,7 @@ import type { ChannelKey } from '@/data/dashboard';
 import { nf } from '@/data/instagram';
 import type { Lead } from '@/data/leads';
 import { entryDate, longDate, shortRupiah } from '@/data/leads';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { leads as leadsIndex } from '@/routes';
 import { show as leadShow } from '@/routes/leads';
@@ -97,12 +98,14 @@ type Tab = 'riwayat' | 'komentar' | 'lead';
  */
 export function ContentSheet({
     selected,
+    unreadComments = [],
     open,
     onClose,
     startInEdit = false,
     onStopEditing,
 }: {
     selected: SelectedContent | null;
+    unreadComments?: string[];
     open: boolean;
     onClose: () => void;
     /** True when the URL asked for this piece's form, not just its record. */
@@ -185,6 +188,7 @@ export function ContentSheet({
                         <Body
                             key={shown.content.id}
                             selected={shown}
+                            unreadComments={open ? unreadComments : []}
                             onEdit={() => setEditing(true)}
                         />
                     )
@@ -196,21 +200,40 @@ export function ContentSheet({
 
 function Body({
     selected,
+    unreadComments,
     onEdit,
 }: {
     selected: SelectedContent;
+    unreadComments: string[];
     /** Turns this card into the form for the piece it is showing. */
     onEdit: () => void;
 }) {
+    const can = usePermissions();
     const { content, events, leads, comments, live } = selected;
 
     /* Reviewer feedback outranks history: a panel opened while notes are
        still open lands on them. */
     const openComments = comments.filter((comment) => !comment.resolved).length;
 
-    const [tab, setTab] = useState<Tab>(
-        openComments > 0 ? 'komentar' : 'riwayat',
+    const { url } = usePage();
+    // Jump once on entry. Later replies should not move someone reading history or editing.
+    const [jumpToComments] = useState(
+        () =>
+            unreadComments.length > 0 ||
+            new URLSearchParams(url.split('?')[1]).get('tab') === 'komentar',
     );
+    const [tab, setTab] = useState<Tab>(
+        jumpToComments || openComments > 0 ? 'komentar' : 'riwayat',
+    );
+    const tabs = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (jumpToComments) {
+            tabs.current?.scrollIntoView({
+                block: 'start',
+                behavior: 'instant',
+            });
+        }
+    }, [jumpToComments]);
     const [publishOpen, setPublishOpen] = useState(false);
     const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -232,33 +255,37 @@ function Body({
                 </SheetClose>
 
                 <div className="ml-auto flex items-center gap-1.5">
-                    <Button
-                        variant="outline"
-                        size="icon"
-                        title="Ubah konten"
-                        onClick={onEdit}
-                    >
-                        <Pencil
-                            className="size-4"
-                            strokeWidth={2}
-                            aria-hidden
-                        />
-                        <span className="sr-only">Ubah konten</span>
-                    </Button>
+                    {can('content') && (
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            title="Ubah konten"
+                            onClick={onEdit}
+                        >
+                            <Pencil
+                                className="size-4"
+                                strokeWidth={2}
+                                aria-hidden
+                            />
+                            <span className="sr-only">Ubah konten</span>
+                        </Button>
+                    )}
 
-                    <Button
-                        variant="outline"
-                        size="icon"
-                        title="Hapus konten"
-                        onClick={() => setDeleteOpen(true)}
-                    >
-                        <Trash2
-                            className="size-4"
-                            strokeWidth={2}
-                            aria-hidden
-                        />
-                        <span className="sr-only">Hapus konten</span>
-                    </Button>
+                    {can('content') && (
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            title="Hapus konten"
+                            onClick={() => setDeleteOpen(true)}
+                        >
+                            <Trash2
+                                className="size-4"
+                                strokeWidth={2}
+                                aria-hidden
+                            />
+                            <span className="sr-only">Hapus konten</span>
+                        </Button>
+                    )}
                 </div>
             </div>
 
@@ -348,38 +375,39 @@ function Body({
                             <OwnerField content={content} />
                         </Prop>
 
-                        <Prop icon={Target} label="Hasil">
-                            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                <span className="font-normal" data-numeric>
-                                    <span className="font-bold">
-                                        {leadCount}
-                                    </span>{' '}
-                                    lead masuk ·{' '}
-                                    <span className="font-bold">
-                                        {clientCount}
-                                    </span>{' '}
-                                    jadi client
+                        {can('leads', 'view') && (
+                            <Prop icon={Target} label="Hasil">
+                                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                    <span className="font-normal" data-numeric>
+                                        <span className="font-bold">
+                                            {leadCount}
+                                        </span>{' '}
+                                        lead masuk ·{' '}
+                                        <span className="font-bold">
+                                            {clientCount}
+                                        </span>{' '}
+                                        jadi client
+                                    </span>
+                                    {leadCount > 0 ? (
+                                        <Link
+                                            href={leadsIndex({
+                                                query: {
+                                                    q: content.title,
+                                                },
+                                            })}
+                                            className="inline-flex items-center gap-0.5 text-xs font-bold text-primary-deep underline decoration-transparent underline-offset-4 transition-colors hover:decoration-current"
+                                        >
+                                            Lihat di daftar lead
+                                            <ChevronRight
+                                                className="size-3"
+                                                strokeWidth={2.5}
+                                                aria-hidden
+                                            />
+                                        </Link>
+                                    ) : null}
                                 </span>
-                                {leadCount > 0 ? (
-                                    <Link
-                                        href={leadsIndex({
-                                            query: {
-                                                q: content.title,
-                                                tampil: 'semua',
-                                            },
-                                        })}
-                                        className="inline-flex items-center gap-0.5 text-xs font-bold text-primary-deep underline decoration-transparent underline-offset-4 transition-colors hover:decoration-current"
-                                    >
-                                        Lihat di daftar lead
-                                        <ChevronRight
-                                            className="size-3"
-                                            strokeWidth={2.5}
-                                            aria-hidden
-                                        />
-                                    </Link>
-                                ) : null}
-                            </span>
-                        </Prop>
+                            </Prop>
+                        )}
 
                         <Prop icon={BookMarked} label="Referensi">
                             <ReferenceField content={content} />
@@ -415,13 +443,15 @@ function Body({
                         ) : (
                             <p className="mt-1.5 text-[0.8438rem] leading-relaxed text-muted-foreground">
                                 Belum ada brief.{' '}
-                                <button
-                                    type="button"
-                                    onClick={onEdit}
-                                    className="font-bold text-primary-deep underline underline-offset-4"
-                                >
-                                    Tulis sekarang
-                                </button>
+                                {can('content') && (
+                                    <button
+                                        type="button"
+                                        onClick={onEdit}
+                                        className="font-bold text-primary-deep underline underline-offset-4"
+                                    >
+                                        Tulis sekarang
+                                    </button>
+                                )}
                             </p>
                         )}
                     </div>
@@ -429,6 +459,7 @@ function Body({
 
                 {/* Two threads under the record: how it moved, and what it brought in. */}
                 <div
+                    ref={tabs}
                     role="tablist"
                     aria-label="Bagian"
                     className="mt-6 flex gap-5 border-b border-border px-5 sm:px-7"
@@ -447,14 +478,23 @@ function Body({
                         }
                     >
                         Komentar
+                        {unreadComments.length > 0 && (
+                            <span className="size-2 rounded-full bg-primary">
+                                <span className="sr-only">
+                                    {unreadComments.length} komentar baru
+                                </span>
+                            </span>
+                        )}
                     </TabButton>
-                    <TabButton
-                        active={tab === 'lead'}
-                        onClick={() => setTab('lead')}
-                        count={leadCount}
-                    >
-                        Lead
-                    </TabButton>
+                    {can('leads', 'view') && (
+                        <TabButton
+                            active={tab === 'lead'}
+                            onClick={() => setTab('lead')}
+                            count={leadCount}
+                        >
+                            Lead
+                        </TabButton>
+                    )}
                 </div>
 
                 <div role="tabpanel" className="px-5 py-5 sm:px-7">
@@ -464,6 +504,7 @@ function Body({
                         <CommentThread
                             contentId={content.id}
                             comments={comments}
+                            unread={unreadComments}
                         />
                     ) : (
                         <LeadList
