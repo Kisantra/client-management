@@ -41,16 +41,16 @@ class ReviewNews extends Command
         {--date= : Tanggal lampau (YYYY-MM-DD, WITA), untuk dibandingkan dengan sheet lama}
         {--limit=0 : Nilai paling banyak sekian berita terbaru, untuk uji coba murah}
         {--semua : Tulis juga semua berita yang tidak terpilih, untuk menyetel kriteria skor}
-        {--no-judge : Hanya kumpulkan berita, tanpa Claude}';
+        {--no-judge : Hanya kumpulkan berita, tanpa OpenAI}';
 
-    protected $description = 'Uji coba: susun berita pagi ini dengan Claude dan tulis CSV untuk direview tim, tanpa menyimpan';
+    protected $description = 'Uji coba: susun berita pagi ini dengan OpenAI dan tulis CSV untuk direview tim, tanpa menyimpan';
 
     /** Near-misses listed under the edition. */
     private const RUNNERS_UP = 10;
 
     private const HEADINGS = [
         'Tampil', 'Peristiwa', 'Skor', 'Kategori', 'Judul', 'Sumber', 'Juga diberitakan',
-        'Terbit (WITA)', 'Alasan Claude', 'Skor sheet lama', 'Link',
+        'Terbit (WITA)', 'Alasan OpenAI', 'Skor sheet lama', 'Link',
         'Setuju? (ya/tidak)', 'Skor menurut tim', 'Catatan',
     ];
 
@@ -78,7 +78,7 @@ class ReviewNews extends Command
         }
 
         if (! $desk->judge()->configured()) {
-            $this->error('ANTHROPIC_API_KEY belum diisi di .env.');
+            $this->error('OPENAI_API_KEY belum diisi di .env.');
             $this->line('Jalankan dengan --no-judge untuk hanya mengumpulkan berita.');
 
             return self::FAILURE;
@@ -91,7 +91,7 @@ class ReviewNews extends Command
         $this->searches($edition['counts'], $edition['searchFailures']);
 
         foreach (array_unique($edition['problems']) as $problem) {
-            $this->warn('Claude: '.$problem);
+            $this->warn('OpenAI: '.$problem);
         }
 
         if ($edition['stories']->isEmpty()) {
@@ -107,7 +107,7 @@ class ReviewNews extends Command
         $usage = $edition['usage'];
         $this->line(sprintf(
             'Token: %s masuk (%s dari cache), %s keluar · perkiraan biaya $%.2f',
-            number_format($usage['input'] + $usage['cache_write'] + $usage['cache_read']),
+            number_format($usage['input'] + $usage['cache_read']),
             number_format($usage['cache_read']),
             number_format($usage['output']),
             $desk->judge()->cost($usage),

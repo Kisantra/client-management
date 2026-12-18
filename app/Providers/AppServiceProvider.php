@@ -2,7 +2,6 @@
 
 namespace App\Providers;
 
-use Anthropic\Client;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -11,18 +10,6 @@ use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
-    public function register(): void
-    {
-        /* The key is passed even when empty, so the SDK never goes looking for
-           credentials of its own on whatever machine this runs on. */
-        $this->app->singleton(Client::class, fn () => new Client(
-            apiKey: (string) config('services.anthropic.key'),
-        ));
-    }
-
     /**
      * Bootstrap any application services.
      */

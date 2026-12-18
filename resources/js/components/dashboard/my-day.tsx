@@ -57,7 +57,7 @@ export function MyDay({ agenda }: { agenda: Agenda }) {
 
     return (
         <section
-            aria-label="My Day"
+            aria-label="Agenda kerja"
             className="@container flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card p-4 shadow-lift sm:p-5"
         >
             <header className="flex flex-wrap items-center justify-between gap-3">
@@ -67,9 +67,13 @@ export function MyDay({ agenda }: { agenda: Agenda }) {
                         strokeWidth={2}
                         aria-hidden
                     />
-                    My Day
+                    Agenda kerja
                 </h2>
-                <AgendaScope scope={agenda.scope} go={go} />
+                <AgendaScope
+                    scope={agenda.scope}
+                    go={go}
+                    order={['mine', 'team']}
+                />
             </header>
 
             <AgendaTabs agenda={agenda} go={go} />
@@ -97,6 +101,7 @@ export function MyDay({ agenda }: { agenda: Agenda }) {
                 aria-busy={pending}
                 className={cn(
                     'my-3 flex-1 transition-opacity',
+                    agenda.items.length === 0 && 'grid content-center',
                     pending && 'opacity-60',
                 )}
             >
@@ -137,13 +142,15 @@ type AgendaControl = { agenda: Agenda; go: AgendaChange };
 export function AgendaScope({
     scope,
     go,
+    order = ['team', 'mine'],
 }: {
     scope: Agenda['scope'];
     go: AgendaChange;
+    order?: Agenda['scope'][];
 }) {
     return (
         <div className="flex items-center gap-1 rounded-md bg-neutral-soft p-1">
-            {(['team', 'mine'] as const).map((key) => {
+            {order.map((key) => {
                 const Icon = key === 'mine' ? UserRound : UsersRound;
 
                 return (
@@ -217,7 +224,7 @@ export function AgendaTabs({ agenda, go }: AgendaControl) {
     const count = counts[kind];
 
     return (
-        <div className="mt-3 flex items-center justify-between gap-1 overflow-x-auto border-b border-border @min-[32rem]:justify-start @min-[32rem]:gap-6">
+        <div className="mt-3 grid grid-cols-2 items-center gap-x-1 border-b border-border @min-[19rem]:flex @min-[19rem]:justify-between @min-[32rem]:justify-start @min-[32rem]:gap-6">
             {tabs.map((key) => (
                 <button
                     type="button"
@@ -225,7 +232,7 @@ export function AgendaTabs({ agenda, go }: AgendaControl) {
                     onClick={() => go({ tab: key })}
                     aria-pressed={tab === key}
                     className={cn(
-                        'inline-flex shrink-0 items-center gap-1.5 border-b-2 py-3 text-xs font-bold transition-colors @min-[25rem]:text-[0.8438rem]',
+                        'inline-flex items-center justify-center gap-1 border-b-2 py-3 text-xs font-bold transition-colors @min-[25rem]:gap-1.5 @min-[25rem]:text-[0.8438rem]',
                         tab === key
                             ? 'border-primary text-primary-deep'
                             : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -234,7 +241,7 @@ export function AgendaTabs({ agenda, go }: AgendaControl) {
                     {tabNames[key]}
                     {key === 'late' && count.late > 0 && (
                         <span
-                            className="hidden rounded-full bg-destructive-soft px-1.5 py-0.5 text-[0.6875rem] text-destructive @min-[18rem]:inline"
+                            className="rounded-full bg-destructive-soft px-1.5 py-0.5 text-[0.6875rem] text-destructive"
                             data-numeric
                         >
                             {count.late}
@@ -443,7 +450,7 @@ function AgendaRow({
             >
                 {label}
             </span>
-            <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+            <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs wrap-anywhere text-muted-foreground">
                 {item.kind === 'content' ? (
                     <ChannelMarks channels={item.channels} max={2} />
                 ) : (

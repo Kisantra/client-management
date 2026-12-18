@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Storage;
 
 /*
 | The trial run: the morning edition as the page would show it, written to a
-| CSV for the team instead of stored. Google News and Claude are faked (see
+| CSV for the team instead of stored. Google News and OpenAI are faked (see
 | tests/Support/news.php), so these tests never spend anything.
 */
 
@@ -19,7 +19,7 @@ beforeEach(function () {
 
     config([
         'news.queries' => ['pajak', 'PTKP'],
-        'services.anthropic.key' => 'test-key',
+        'services.openai.key' => 'test-key',
         'news.judge.batch' => 50,
         // Pinned: a developer's own .env may set a different limit.
         'news.daily_limit' => 10,
@@ -41,14 +41,14 @@ it('writes the edition and its near-misses for the team, one story per event, st
     /* The feed is newest first, so the batch reads Kontan, Coretax, DDTCNews,
        vehicles; the shortlist is the high scorers, best first: DDTCNews,
        Kontan, Coretax. */
-    $sent = fakeClaude([
-        claudeScores([
+    $sent = fakeOpenAI([
+        openAiScores([
             ['id' => 1, 'score' => 9, 'category' => 'Kebijakan', 'reason' => 'Rencana PTKP, dari media lain.'],
             ['id' => 2, 'score' => 9, 'category' => 'DJP/Operasional', 'reason' => 'Tenggat pembayaran yang mengenai banyak WP.'],
             ['id' => 3, 'score' => 10, 'category' => 'Kebijakan', 'reason' => 'Rencana perubahan PTKP menyangkut semua karyawan.'],
             ['id' => 4, 'score' => 1, 'category' => 'Lainnya', 'reason' => 'Pemutihan pajak kendaraan daerah.'],
         ]),
-        claudePicks([
+        openAiPicks([
             ['id' => 1, 'topic' => 'Kajian PTKP 2027', 'same_as' => [2]],
         ]),
     ]);
@@ -70,7 +70,7 @@ it('writes the edition and its near-misses for the team, one story per event, st
         ->and($rows[0]['Juga diberitakan'])->toBe('Kontan')
         ->and($rows[0]['Skor'])->toBe('10')
         ->and($rows[0]['Kategori'])->toBe('Kebijakan')
-        ->and($rows[0]['Alasan Claude'])->toContain('PTKP')
+        ->and($rows[0]['Alasan OpenAI'])->toContain('PTKP')
         ->and($rows[0]['Terbit (WITA)'])->toBe('2026-12-02 19:00')
         ->and($rows[1]['Judul'])->toBe('Jelang Tenggat, Ini Cara Bayar Kode Billing di Coretax');
 
@@ -78,18 +78,18 @@ it('writes the edition and its near-misses for the team, one story per event, st
 
     /* What went out: the headlines, the configured model, and a schema the
        answer has to fit — then only the high scorers, to the editor. */
-    $scoring = claudeRequest($sent, 0);
-    $editing = claudeRequest($sent, 1);
+    $scoring = $sent[0];
+    $editing = $sent[1];
 
     expect($sent)->toHaveCount(2)
         ->and($scoring['model'])->toBe(config('news.judge.model'))
-        ->and($scoring['output_config']['format']['type'])->toBe('json_schema')
-        ->and($scoring['output_config']['effort'])->toBe(config('news.judge.effort'))
-        ->and($scoring['messages'][0]['content'])->toContain('3. Kaji Kenaikan PTKP')
-        ->and($scoring['system'][0]['cache_control']['type'])->toBe('ephemeral')
-        ->and($scoring['fallbacks'])->toBe('default')
-        ->and($sent[0]['request']->getHeaderLine('anthropic-beta'))->toContain('server-side-fallback-2026-07-01')
-        ->and($editing['messages'][0]['content'])
+        ->and($scoring['text']['format']['type'])->toBe('json_schema')
+        ->and($scoring['text']['format']['strict'])->toBeTrue()
+        ->and($scoring['reasoning']['effort'])->toBe(config('news.judge.effort'))
+        ->and($scoring['input'])->toContain('3. Kaji Kenaikan PTKP')
+        ->and($scoring['store'])->toBeFalse()
+        ->and($scoring->hasHeader('Authorization', 'Bearer test-key'))->toBeTrue()
+        ->and($editing['input'])
         ->toContain('Pilih paling banyak 10 berita')
         ->toContain('1. [10 · Kebijakan] Kaji Kenaikan PTKP')
         ->not->toContain('Pemutihan');
@@ -105,20 +105,20 @@ it('keeps the stories a failed batch could not score, and lists them when asked 
     ]]);
 
     /* Newest first: the first batch is Tiga and Dua, the second is Satu. */
-    fakeClaude([
-        claudeScores([
+    fakeOpenAI([
+        openAiScores([
             ['id' => 1, 'score' => 9, 'category' => 'Regulasi', 'reason' => 'x'],
             ['id' => 2, 'score' => 9, 'category' => 'Regulasi', 'reason' => 'y'],
         ]),
-        claudeIsDown(),
-        claudePicks([
+        openAiIsDown(),
+        openAiPicks([
             ['id' => 1, 'topic' => 'Tiga', 'same_as' => []],
             ['id' => 2, 'topic' => 'Dua', 'same_as' => []],
         ]),
     ]);
 
     $this->artisan('news:review --semua')
-        ->expectsOutputToContain('Claude:')
+        ->expectsOutputToContain('OpenAI:')
         ->assertSuccessful();
 
     $rows = reviewRows();
@@ -126,15 +126,15 @@ it('keeps the stories a failed batch could not score, and lists them when asked 
     expect(array_column($rows, 'Tampil'))->toBe(['ya', 'ya', 'tidak'])
         ->and($rows[2]['Judul'])->toBe('Satu')
         ->and($rows[2]['Skor'])->toBe('')
-        ->and($rows[2]['Alasan Claude'])->toBe('Belum dinilai');
+        ->and($rows[2]['Alasan OpenAI'])->toBe('Belum dinilai');
 });
 
 it('will not judge without a key, but can still gather', function () {
-    config(['services.anthropic.key' => null]);
+    config(['services.openai.key' => null]);
     fakeGoogleNews(['pajak' => ['Satu - A']]);
 
     $this->artisan('news:review')
-        ->expectsOutputToContain('ANTHROPIC_API_KEY belum diisi')
+        ->expectsOutputToContain('OPENAI_API_KEY belum diisi')
         ->assertFailed();
 
     $this->artisan('news:review --no-judge')->assertSuccessful();

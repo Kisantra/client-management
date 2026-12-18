@@ -36,12 +36,16 @@ final class DayAgenda
     }
 
     /** @return array<string, mixed> */
-    public static function forUser(Request $request, int $size = 5, bool $board = false): array
+    public static function forUser(Request $request, int $size = 5, bool $board = false, string $defaultScope = 'team'): array
     {
         $user = $request->user();
         $now = Carbon::now(self::TIMEZONE);
         $today = $now->toDateString();
-        $mine = $request->query('scope') === 'mine';
+        $mine = match ($request->query('scope')) {
+            'mine' => true,
+            'team' => false,
+            default => $defaultScope === 'mine',
+        };
         $tab = in_array($request->query('agenda'), self::TABS, true) ? $request->query('agenda') : 'today';
         $kind = in_array($request->query('kind'), self::KINDS, true) ? $request->query('kind') : 'all';
 

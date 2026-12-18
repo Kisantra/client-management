@@ -1,14 +1,20 @@
 import { Link } from '@inertiajs/react';
 import {
-    CalendarCheck,
+    ArrowUpRight,
+    ChevronDown,
     MessageCircle,
     Phone,
     Mail,
     MapPin,
+    Video,
 } from 'lucide-react';
+import { useState } from 'react';
+import { Panel } from '@/components/dashboard/panel';
 import { STAGE_DOT } from '@/components/leads/stage-mark';
 import { entryDate } from '@/data/leads';
+import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
+import { tasks } from '@/routes';
 import { show as leadShow } from '@/routes/leads';
 
 /** One conversation the team owes, and how late it already is. */
@@ -34,86 +40,98 @@ export type FollowUpQueue = {
     rest: number;
 };
 
-/** The four ways this team reaches somebody, each with its own mark. */
 const VIA = {
     WhatsApp: MessageCircle,
     Telepon: Phone,
     Email: Mail,
     Kunjungan: MapPin,
+    'Meeting online': Video,
 } as const;
 
-/**
- * The conversations the team owes.
- *
- * This slot held a table of channels and the leads each brought in, and every
- * figure in it was invented — while the report now works the same table out
- * from real data, so the two pages had begun to contradict each other. Rather
- * than print the true version twice, the dashboard takes the question it was
- * not answering at all.
- *
- * The page's premise is what is due this morning, and it answered that for
- * content alone. Half a day here is not content: two hundred and thirty-one
- * follow-ups are already past their date, and nothing on this page said so —
- * you found out by opening a lead and seeing you were late to it.
- *
- * Only what is owed, soonest first. A follow-up booked for next Tuesday is not
- * a thing to do today, and listing it would bury the ones that are.
- */
+const PREVIEW_SIZE = 3;
+
 export function FollowUps({ queue }: { queue: FollowUpQueue }) {
-    if (queue.items.length === 0) {
-        return (
-            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-                <span className="grid size-10 place-items-center rounded-full bg-primary-soft text-primary-deep">
-                    <CalendarCheck
-                        className="size-5"
-                        strokeWidth={1.75}
-                        aria-hidden
-                    />
-                </span>
-                <p className="text-sm font-bold">
-                    Tidak ada follow-up yang jatuh tempo
-                </p>
-                <p className="max-w-[36ch] text-xs leading-relaxed text-muted-foreground">
-                    Semua janji hubungi sudah dikerjakan atau masih di depan.
-                </p>
-            </div>
-        );
-    }
+    const can = usePermissions();
+    const [expanded, setExpanded] = useState(false);
+
+    const visible = expanded ? queue.items : queue.items.slice(0, PREVIEW_SIZE);
+    const more = queue.items.length - PREVIEW_SIZE;
 
     return (
-        <div>
-            <p className="mb-3 flex flex-wrap items-center gap-x-1.5 text-xs">
-                {queue.overdue > 0 ? (
-                    <span className="font-semibold text-destructive">
-                        <span data-numeric>{queue.overdue}</span> terlambat
-                    </span>
-                ) : null}
-                {queue.overdue > 0 && queue.today > 0 ? (
-                    <span aria-hidden className="text-muted-foreground">
-                        ·
-                    </span>
-                ) : null}
-                {queue.today > 0 ? (
-                    <span className="text-muted-foreground">
-                        <span
-                            className="font-bold text-foreground"
-                            data-numeric
-                        >
-                            {queue.today}
-                        </span>{' '}
-                        jatuh tempo hari ini
-                    </span>
-                ) : null}
-            </p>
+        <Panel
+            id="follow-up"
+            title="Follow-up tim"
+            className="@container scroll-mt-4 p-4 sm:p-5"
+            bodyClassName="-my-2"
+        >
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                {(['late', 'today'] as const).map((tab) => {
+                    const late = tab === 'late';
+                    const count = late ? queue.overdue : queue.today;
 
-            <ul className="flex flex-col gap-0.5">
-                {queue.items.map((item) => (
+                    if (!count) {
+                        return null;
+                    }
+
+                    const text = `${count} ${late ? 'terlambat' : 'hari ini'}`;
+                    const style = cn(
+                        'inline-flex min-h-8 items-center gap-1 rounded-md px-2.5',
+                        late
+                            ? 'bg-destructive-soft text-destructive'
+                            : 'bg-primary-soft text-primary-deep',
+                    );
+
+                    return can('tasks', 'view') ? (
+                        <Link
+                            key={tab}
+                            className={cn(style, 'hover:underline')}
+                            href={tasks({
+                                query: {
+                                    agenda: tab,
+                                    kind: 'followup',
+                                    view: 'daftar',
+                                },
+                            })}
+                        >
+                            {text}
+                            <ArrowUpRight className="size-3.5" aria-hidden />
+                        </Link>
+                    ) : (
+                        <span key={tab} className={style}>
+                            {text}
+                        </span>
+                    );
+                })}
+            </div>
+            <ul className="mt-2 divide-y divide-border">
+                {visible.map((item) => (
                     <li key={item.id}>
                         <Row item={item} />
                     </li>
                 ))}
             </ul>
-        </div>
+            {more > 0 && (
+                <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => setExpanded(!expanded)}
+                    className="flex min-h-9 items-center gap-1 rounded text-xs font-bold text-primary-deep hover:underline"
+                >
+                    {expanded
+                        ? 'Tampilkan lebih sedikit'
+                        : `Tampilkan ${more} lagi`}
+                    <ChevronDown
+                        className={cn('size-4', expanded && 'rotate-180')}
+                        aria-hidden
+                    />
+                </button>
+            )}
+            {expanded && queue.rest > 0 && (
+                <p className="text-xs text-muted-foreground">
+                    {queue.rest} follow-up lainnya belum ditampilkan.
+                </p>
+            )}
+        </Panel>
     );
 }
 
@@ -130,12 +148,12 @@ function Row({ item }: { item: FollowUp }) {
     return (
         <Link
             href={leadShow(item.leadId)}
-            className="-mx-2 flex items-start gap-3.5 rounded-md px-2.5 py-2.5 transition-colors hover:bg-neutral-soft"
+            className="-mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 rounded-md px-2 py-3 transition-colors hover:bg-neutral-soft @min-[26rem]:grid-cols-[4.5rem_minmax(0,1fr)_auto]"
         >
-            <span className="w-[4.5rem] shrink-0 self-center">
+            <span className="col-span-2 row-start-2 flex flex-wrap items-center gap-2 self-center @min-[26rem]:col-span-1 @min-[26rem]:row-start-1 @min-[26rem]:block">
                 <span
                     className={cn(
-                        'block text-[0.8438rem] leading-tight font-extrabold',
+                        'block text-xs leading-tight font-semibold @min-[26rem]:text-[0.8438rem]',
                         late ? 'text-destructive' : 'text-foreground',
                     )}
                     data-numeric
@@ -153,12 +171,12 @@ function Row({ item }: { item: FollowUp }) {
             </span>
 
             <span className="min-w-0 flex-1">
-                <span className="block truncate text-[0.8438rem] leading-snug font-bold">
+                <span className="line-clamp-2 text-[0.8438rem] leading-snug font-bold wrap-anywhere">
                     {item.company}
                 </span>
 
                 {item.note ? (
-                    <span className="mt-0.5 line-clamp-1 block text-xs text-muted-foreground">
+                    <span className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
                         {item.note}
                     </span>
                 ) : null}

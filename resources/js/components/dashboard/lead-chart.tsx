@@ -11,8 +11,11 @@ export function LeadChart({ months }: { months: LeadMonth[] }) {
             Math.max(monthlyLeads.length, 1),
     );
 
-    /** Round the axis up to a readable ceiling so gridlines land on whole tens. */
-    const step = peak > 200 ? 100 : 50;
+    // Keep whole leads on the axis even when only a few came in.
+    const unit = 10 ** Math.max(0, Math.floor(Math.log10(peak / 4)));
+    const step =
+        [1, 2, 5, 10].map((n) => n * unit).find((n) => n * 4 >= peak) ??
+        unit * 10;
     const ceiling = Math.ceil(peak / step) * step;
     const gridlines = Array.from(
         { length: ceiling / step + 1 },
@@ -59,12 +62,21 @@ export function LeadChart({ months }: { months: LeadMonth[] }) {
                     </span>
                 )}
                 <span>
-                    {gap >= 0 ? 'di atas' : 'di bawah'} rata-rata{' '}
+                    {gap === 0
+                        ? 'sama dengan'
+                        : gap > 0
+                          ? 'di atas'
+                          : 'di bawah'}{' '}
+                    rata-rata{' '}
                     <span className="font-bold text-foreground" data-numeric>
                         {average}
                     </span>{' '}
-                    ({gap >= 0 ? '+' : ''}
-                    <span data-numeric>{gap}</span>)
+                    {gap !== 0 && (
+                        <span data-numeric>
+                            ({gap > 0 ? '+' : ''}
+                            {gap})
+                        </span>
+                    )}
                 </span>
                 {pinned === null ? null : (
                     <button

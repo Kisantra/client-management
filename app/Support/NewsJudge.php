@@ -2,16 +2,11 @@
 
 namespace App\Support;
 
-use Anthropic\Beta\Messages\BetaTextBlock;
-use Anthropic\Client;
-use Anthropic\Core\Exceptions\APIException;
-use Anthropic\Core\Exceptions\AuthenticationException;
 use Illuminate\Support\Collection;
-use JsonException;
 use RuntimeException;
 
 /**
- * Claude, reading the day's headlines the way the content team would.
+ * OpenAI, reading the day's headlines the way the content team would.
  *
  * Each story gets a score from 0 to 10 for whether the team should make
  * content from it, one of the five categories the feed has always used, and a
@@ -27,13 +22,13 @@ use RuntimeException;
  * the next run can try them again.
  *
  * Scoring alone left the day at two hundred stories and the same event six
- * times over, which is a pile, not a feed. So there is a second pass: Claude
+ * times over, which is a pile, not a feed. So there is a second pass: OpenAI
  * as the desk editor, reading only what scored high, folding each event's
  * coverage into one story from the most credible outlet, and keeping the few
  * that matter most.
  *
  * @phpstan-type Verdict array{score: int, category: string, reason: string}
- * @phpstan-type Usage array{input: int, output: int, cache_write: int, cache_read: int}
+ * @phpstan-type Usage array{input: int, output: int, cache_read: int}
  * @phpstan-type Pick array{fingerprint: string, topic: string, also: list<string>}
  */
 final class NewsJudge
@@ -132,23 +127,18 @@ final class NewsJudge
 
     /** @param array<string, mixed> $config */
     public function __construct(
-        private readonly Client $client,
+        private readonly OpenAiNews $client,
         private readonly array $config,
-        private readonly bool $configured,
     ) {}
 
     public static function make(): self
     {
-        return new self(
-            app(Client::class),
-            config('news.judge'),
-            filled(config('services.anthropic.key')),
-        );
+        return new self(new OpenAiNews, config('news.judge'));
     }
 
     public function configured(): bool
     {
-        return $this->configured;
+        return $this->client->configured();
     }
 
     /**
@@ -167,19 +157,24 @@ final class NewsJudge
             $batch = $batch->values();
 
             try {
-                [$answer, $used] = $this->request(
+                [$answer, $used] = $this->client->request(
+                    'news_scores',
                     self::RUBRIC,
                     "Berita hari ini:\n\n".$this->listing($batch),
-                    self::verdictSchema(),
-                    'Claude menolak menilai satu kelompok berita.',
+                    ['items' => [
+                        'id' => ['type' => 'integer'],
+                        'score' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 10],
+                        'category' => ['type' => 'string', 'enum' => self::CATEGORIES],
+                        'reason' => ['type' => 'string'],
+                    ]],
                 );
-            } catch (AuthenticationException) {
-                /* Every batch after this one would be refused the same way. */
-                $failed[] = 'API key Anthropic ditolak. Periksa ANTHROPIC_API_KEY.';
-
-                break;
-            } catch (APIException|JsonException|RuntimeException $e) {
+            } catch (RuntimeException $e) {
                 $failed[] = $e->getMessage();
+
+                // A rejected credential or an exhausted quota affects every batch.
+                if (in_array($e->getCode(), [401, 403, 429], true)) {
+                    break;
+                }
 
                 continue;
             }
@@ -241,15 +236,19 @@ final class NewsJudge
             : collect($recent)->map(fn (string $title) => '- '.$title)->implode("\n");
 
         try {
-            [$answer, $used] = $this->request(
+            [$answer, $used] = $this->client->request(
+                'news_picks',
                 self::EDITOR,
                 "Pilih paling banyak {$limit} berita.\n\n"
                     ."Sudah tampil beberapa hari terakhir:\n{$shown}\n\n"
                     ."Kandidat hari ini:\n".$this->listing($shortlist, $verdicts),
-                self::pickSchema(),
-                'Claude menolak memilih berita hari ini.',
+                ['picks' => [
+                    'id' => ['type' => 'integer'],
+                    'topic' => ['type' => 'string'],
+                    'same_as' => ['type' => 'array', 'items' => ['type' => 'integer']],
+                ]],
             );
-        } catch (APIException|JsonException|RuntimeException $e) {
+        } catch (RuntimeException $e) {
             return $fallback($e->getMessage());
         }
 
@@ -312,13 +311,13 @@ final class NewsJudge
         ))->implode("\n\n---\n\n");
 
         try {
-            [$answer, $used] = $this->request(
+            [$answer, $used] = $this->client->request(
+                'news_summaries',
                 self::SUMMARY,
                 $listing,
-                self::listOf('items', ['id' => ['type' => 'integer'], 'summary' => ['type' => 'string']]),
-                'Claude menolak meringkas berita pagi ini.',
+                ['items' => ['id' => ['type' => 'integer'], 'summary' => ['type' => 'string']]],
             );
-        } catch (APIException|JsonException|RuntimeException $e) {
+        } catch (RuntimeException $e) {
             return ['summaries' => [], 'failed' => $e->getMessage(), 'usage' => self::nothingUsed()];
         }
 
@@ -362,7 +361,6 @@ final class NewsJudge
         return [
             'input' => $a['input'] + $b['input'],
             'output' => $a['output'] + $b['output'],
-            'cache_write' => $a['cache_write'] + $b['cache_write'],
             'cache_read' => $a['cache_read'] + $b['cache_read'],
         ];
     }
@@ -370,7 +368,7 @@ final class NewsJudge
     /** @return Usage */
     public static function nothingUsed(): array
     {
-        return ['input' => 0, 'output' => 0, 'cache_write' => 0, 'cache_read' => 0];
+        return ['input' => 0, 'output' => 0, 'cache_read' => 0];
     }
 
     /**
@@ -395,115 +393,5 @@ final class NewsJudge
                 $story->publishedAt->setTimezone($zone)->format('d M H:i'),
             );
         })->implode("\n");
-    }
-
-    /**
-     * One request, answered in the given shape.
-     *
-     * @param  array<string, mixed>  $schema
-     * @return array{0: array<string, mixed>, 1: Usage}
-     *
-     * @throws APIException|JsonException|RuntimeException
-     */
-    private function request(string $system, string $user, array $schema, string $refused): array
-    {
-        $message = $this->client->beta->messages->create(
-            maxTokens: 16000,
-            messages: [['role' => 'user', 'content' => $user]],
-            model: $this->config['model'],
-            system: [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']]],
-            outputConfig: [
-                'effort' => $this->config['effort'],
-                'format' => ['type' => 'json_schema', 'schema' => $schema],
-            ],
-            /* A story about tax enforcement can read, out of context, like
-               something a safety check stops. Rather than lose the request,
-               the API reruns it on the fallback model it picks for that case. */
-            fallbacks: 'default',
-            betas: ['server-side-fallback-2026-07-01'],
-        );
-
-        if ($message->stopReason === 'refusal') {
-            throw new RuntimeException($refused);
-        }
-
-        if ($message->stopReason === 'max_tokens') {
-            throw new RuntimeException('Jawaban Claude terpotong; kecilkan NEWS_JUDGE_BATCH.');
-        }
-
-        $text = '';
-
-        foreach ($message->content as $block) {
-            if ($block instanceof BetaTextBlock) {
-                $text = $block->text;
-
-                break;
-            }
-        }
-
-        $answer = json_decode($text, true, 512, JSON_THROW_ON_ERROR);
-
-        return [
-            is_array($answer) ? $answer : [],
-            [
-                'input' => $message->usage->inputTokens,
-                'output' => $message->usage->outputTokens,
-                'cache_write' => $message->usage->cacheCreationInputTokens ?? 0,
-                'cache_read' => $message->usage->cacheReadInputTokens ?? 0,
-            ],
-        ];
-    }
-
-    /**
-     * The only shape a score may take.
-     *
-     * @return array<string, mixed>
-     */
-    private static function verdictSchema(): array
-    {
-        return self::listOf('items', [
-            'id' => ['type' => 'integer'],
-            'score' => ['type' => 'integer'],
-            'category' => ['type' => 'string', 'enum' => self::CATEGORIES],
-            'reason' => ['type' => 'string'],
-        ]);
-    }
-
-    /**
-     * The only shape the edition may take.
-     *
-     * @return array<string, mixed>
-     */
-    private static function pickSchema(): array
-    {
-        return self::listOf('picks', [
-            'id' => ['type' => 'integer'],
-            'topic' => ['type' => 'string'],
-            'same_as' => ['type' => 'array', 'items' => ['type' => 'integer']],
-        ]);
-    }
-
-    /**
-     * @param  array<string, array<string, mixed>>  $fields
-     * @return array<string, mixed>
-     */
-    private static function listOf(string $key, array $fields): array
-    {
-        return [
-            'type' => 'object',
-            'properties' => [
-                $key => [
-                    'type' => 'array',
-                    'items' => [
-                        'type' => 'object',
-                        'properties' => $fields,
-                        'required' => array_keys($fields),
-                        'additionalProperties' => false,
-                    ],
-                ],
-            ],
-            'required' => [$key],
-            'additionalProperties' => false,
-        ];
     }
 }

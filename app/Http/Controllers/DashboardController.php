@@ -6,6 +6,8 @@ use App\Models\Content;
 use App\Models\Lead;
 use App\Models\LeadFollowUp;
 use App\Models\LeadStageEvent;
+use App\Models\NewsBrief;
+use App\Models\NewsItem;
 use App\Support\DayAgenda;
 use App\Support\Month;
 use App\Support\Pipeline;
@@ -38,10 +40,45 @@ class DashboardController extends Controller
             'monthlyLeads' => fn () => RolePermissions::visible('leads') ? $this->monthlyLeads() : [],
             'monthlyClients' => fn () => RolePermissions::visible('leads') ? $this->monthlyClients() : [],
             'closed' => fn () => RolePermissions::visible('leads') ? $this->closed($thisMonth) : [],
-            'agenda' => fn () => DayAgenda::forUser($request),
+            'agenda' => fn () => DayAgenda::forUser($request, defaultScope: 'mine'),
             'load' => fn () => RolePermissions::visible('content') ? $this->load() : [],
+            'hotNews' => fn () => RolePermissions::visible('content') ? $this->hotNews($today) : null,
             'followUps' => fn () => RolePermissions::visible('leads') ? $this->followUps() : [],
         ]);
+    }
+
+    /**
+     * One edition, ranked as on Berita Terbaru. Never pad a quiet morning
+     * with older headlines, or present the legacy sheet as current news.
+     *
+     * @return array{date: string, briefId: int|null, items: list<array<string, mixed>>}|null
+     */
+    private function hotNews(Carbon $today): ?array
+    {
+        $stories = NewsItem::query()
+            ->recent()
+            ->whereBetween('picked_on', [$today->copy()->subDays(6)->toDateString(), $today->copy()->endOfDay()])
+            ->orderByDesc('picked_on')
+            ->orderByDesc('score')
+            ->orderByDesc('published_at')
+            ->orderByDesc('id')
+            ->limit(4)
+            ->get();
+
+        $date = $stories->first()?->picked_on?->toDateString();
+        if ($date === null) {
+            return null;
+        }
+
+        return [
+            'date' => $date,
+            'briefId' => NewsBrief::whereDate('published_at', $date)
+                ->latest('published_at')->latest('id')->first(['id'])?->id,
+            'items' => array_values($stories
+                ->takeWhile(fn (NewsItem $story) => $story->picked_on?->toDateString() === $date)
+                ->map(fn (NewsItem $story) => $story->toRow())
+                ->all()),
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -103,16 +140,8 @@ class DashboardController extends Controller
     }
 
     /**
-     * The conversations the team owes, soonest first.
-     *
-     * The dashboard's question at nine in the morning is what is due, and it
-     * used to answer that for content alone. Half the day is not content: two
-     * hundred and thirty-one follow-ups are already past their date, and until
-     * now nothing on this page said so — you had to open a lead to find out
-     * you were late to it.
-     *
-     * Only what is owed. A follow-up booked for next Tuesday is not a thing to
-     * do today, and putting it here would bury the ones that are.
+     * Count all open conversations due by today, but fetch lead details only
+     * for the oldest follow-ups that fit in the dashboard preview.
      *
      * @return array{
      *     items: array<int, array<string, mixed>>,
@@ -126,18 +155,20 @@ class DashboardController extends Controller
         $owed = LeadFollowUp::query()
             ->where('done', false)
             ->whereDate('scheduled_for', '<=', $today)
-            ->with(['lead:id,entity,company,stage,owner,status'])
-            ->orderBy('scheduled_for')
-            ->orderBy('id')
-            ->get()
-            /* A follow-up on a lead that has been closed is not owed to
-               anybody. The row survives for the record; the reminder does not
-               survive the decision. */
-            ->filter(fn (LeadFollowUp $item) => $item->lead?->status === Lead::ACTIVE)
-            ->values();
+            ->whereRelation('lead', 'status', Lead::ACTIVE);
+
+        $counts = (clone $owed)->toBase()
+            ->selectRaw('count(*) as total, count(case when date(scheduled_for) < ? then 1 end) as overdue', [$today->toDateString()])
+            ->first();
+        $total = (int) $counts->total;
+        $overdue = (int) $counts->overdue;
+
+        $items = $owed->with('lead:id,entity,company,stage,owner')
+            ->oldest('scheduled_for')->orderBy('id')
+            ->limit(self::QUEUE_SHOWN)->get();
 
         return [
-            'items' => $owed->take(self::QUEUE_SHOWN)
+            'items' => $items
                 ->map(fn (LeadFollowUp $item) => [
                     'id' => $item->id,
                     'company' => trim($item->lead->entity.' '.$item->lead->company),
@@ -151,9 +182,9 @@ class DashboardController extends Controller
                     'daysLate' => (int) $item->scheduled_for->startOfDay()->diffInDays($today),
                 ])
                 ->all(),
-            'overdue' => $owed->filter(fn (LeadFollowUp $item) => $item->scheduled_for->startOfDay()->lt($today))->count(),
-            'today' => $owed->filter(fn (LeadFollowUp $item) => $item->scheduled_for->isSameDay($today))->count(),
-            'rest' => max($owed->count() - self::QUEUE_SHOWN, 0),
+            'overdue' => $overdue,
+            'today' => $total - $overdue,
+            'rest' => max($total - self::QUEUE_SHOWN, 0),
         ];
     }
 
@@ -188,7 +219,7 @@ class DashboardController extends Controller
             ->groupBy(fn (Content $piece) => (string) $piece->owner)
             ->map(fn ($group) => [
                 'due' => $group->count(),
-                'late' => $group->filter(fn (Content $piece) => ! $piece->isPublished() && $piece->scheduled_for->lt($today))->count(),
+                'late' => $group->filter(fn (Content $piece) => ! $piece->isPublished() && $today->gt($piece->scheduled_for))->count(),
             ]);
 
         /* The roster, not only the people who happen to have work: a name with
@@ -227,14 +258,16 @@ class DashboardController extends Controller
         return mb_strtoupper($first.$last);
     }
 
+    /** @return array<int, array{key: string, label: string, stalledAfterDays: int, count: int, stalled: int}> */
     private function pipeline(): array
     {
-        $today = DayAgenda::today()->toDateString();
+        // Use the same cut-off as the Lead::stalled() filter behind the link.
+        $today = Carbon::today()->toDateString();
 
         $stats = Lead::query()
             ->active()
             ->selectRaw('stage, count(*) as total')
-            ->selectRaw('sum(case when stalled_at < ? then 1 else 0 end) as stalled', [$today])
+            ->selectRaw('sum(case when stage != ? and stalled_at < ? then 1 else 0 end) as stalled', [Lead::GRADUATED, $today])
             ->groupBy('stage')
             ->get()
             ->keyBy('stage');
@@ -249,28 +282,39 @@ class DashboardController extends Controller
     }
 
     /**
-     * The stalled headline, plus the stage that is worst about it — a count on
-     * its own says something is wrong without saying where.
+     * Counts cover the entire lead list. Only the three oldest rows need names.
+     *
+     * @return array{value: int, afterDays: int, worstStage: string|null, worstDays: int|null, items: array<int, array<string, mixed>>}
      */
     private function stalled(): array
     {
-        $stalled = Lead::stalled()->get(['stage', 'stage_changed_at']);
+        $stalled = Lead::stalled()->where('stage', '!=', Lead::GRADUATED);
+        $stages = (clone $stalled)
+            ->selectRaw('stage, count(*) as total, min(stage_changed_at) as stage_changed_at')
+            ->groupBy('stage')
+            ->orderByDesc('total')
+            ->orderBy('stage_changed_at')
+            ->orderBy('stage')
+            ->get();
 
-        $worst = collect(Pipeline::stages())
-            ->map(fn (array $stage) => [
-                'label' => $stage['label'],
-                'count' => $stalled->where('stage', $stage['key'])->count(),
-                'days' => (int) $stalled->where('stage', $stage['key'])
-                    ->max(fn (Lead $lead) => $lead->daysInStage()),
-            ])
-            ->sortByDesc('count')
-            ->first();
+        $worst = $stages->first();
+        $preview = $worst ? $stalled
+            ->oldest('stage_changed_at')->orderBy('id')->limit(3)
+            ->get(['id', 'entity', 'company', 'stage', 'owner', 'stage_changed_at'])
+            ->map(fn (Lead $lead) => [
+                'id' => $lead->id,
+                'company' => trim($lead->entity.' '.$lead->company),
+                'owner' => $lead->owner ?: null,
+                'stageLabel' => Pipeline::label($lead->stage),
+                'daysInStage' => $lead->daysInStage(),
+            ])->all() : [];
 
         return [
-            'value' => $stalled->count(),
+            'value' => (int) $stages->sum('total'),
             'afterDays' => Pipeline::threshold('lead'),
-            'worstStage' => $worst['count'] > 0 ? $worst['label'] : null,
-            'worstDays' => $worst['count'] > 0 ? $worst['days'] : null,
+            'worstStage' => $worst ? Pipeline::label($worst->stage) : null,
+            'worstDays' => $worst?->daysInStage(),
+            'items' => $preview,
         ];
     }
 
@@ -279,6 +323,8 @@ class DashboardController extends Controller
      *
      * The stage is the point: leads lost at Kontak say the enquiries were never
      * a fit, leads lost at Proposal say the offer was.
+     *
+     * @return array{value: int, worstStage: string|null, worstStageCount: int, topReason: string|null}
      */
     private function closed(Carbon $month): array
     {
@@ -327,7 +373,11 @@ class DashboardController extends Controller
             ->all();
     }
 
-    /** Active clients at the end of each of the last six months. */
+    /**
+     * Active clients at the end of each of the last six months.
+     *
+     * @return array<int, int>
+     */
     private function monthlyClients(): array
     {
         $start = DayAgenda::today()->startOfMonth()->subMonths(5);
@@ -350,7 +400,7 @@ class DashboardController extends Controller
     {
         return LeadStageEvent::where('stage', 'client')
             ->whereDate('entered_at', '<=', $month->copy()->endOfMonth()->toDateString())
-            ->whereHas('lead', fn ($query) => $query->active())
+            ->whereRelation('lead', 'status', Lead::ACTIVE)
             ->distinct('lead_id')
             ->count('lead_id');
     }

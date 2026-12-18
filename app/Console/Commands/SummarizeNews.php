@@ -27,7 +27,7 @@ class SummarizeNews extends Command
         $desk = NewsDesk::make();
 
         if (! $desk->judge()->configured()) {
-            $this->error('ANTHROPIC_API_KEY belum diisi di .env; ringkasan tidak bisa ditulis.');
+            $this->error('OPENAI_API_KEY belum diisi di .env; ringkasan tidak bisa ditulis.');
 
             return self::FAILURE;
         }
@@ -63,7 +63,7 @@ class SummarizeNews extends Command
         ]])->all()));
 
         foreach ($reading['problems'] as $problem) {
-            $this->warn('Claude: '.$problem);
+            $this->warn('OpenAI: '.$problem);
         }
 
         $pictured = 0;

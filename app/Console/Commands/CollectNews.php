@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * The morning edition: today's news searched, scored and edited by Claude,
+ * The morning edition: today's news searched, scored and edited by OpenAI,
  * and stored for the Berita page.
  *
  * Only the editor's few are kept — not the two hundred it read to choose them —
@@ -23,16 +23,18 @@ use Illuminate\Support\Str;
  */
 class CollectNews extends Command
 {
-    protected $signature = 'news:collect {--dry-run : Tampilkan pilihan pagi ini tanpa menyimpan}';
+    protected $signature = 'news:collect
+        {--brief : Susun juga Brief Harian setelah menyimpan berita}
+        {--dry-run : Tampilkan pilihan pagi ini tanpa menyimpan}';
 
-    protected $description = 'Susun berita pagi ini: cari di Google News, nilai dan pilih dengan Claude, simpan';
+    protected $description = 'Susun berita pagi ini: cari di Google News, nilai dan pilih dengan OpenAI, simpan';
 
     public function handle(): int
     {
         $desk = NewsDesk::make();
 
         if (! $desk->judge()->configured()) {
-            $this->error('ANTHROPIC_API_KEY belum diisi di .env; berita tidak bisa dinilai.');
+            $this->error('OPENAI_API_KEY belum diisi di .env; berita tidak bisa dinilai.');
 
             return self::FAILURE;
         }
@@ -45,7 +47,7 @@ class CollectNews extends Command
         }
 
         foreach (array_unique($edition['problems']) as $problem) {
-            $this->warn('Claude: '.$problem);
+            $this->warn('OpenAI: '.$problem);
         }
 
         /* Nothing judged means nothing learned about today; the page keeps
@@ -84,6 +86,12 @@ class CollectNews extends Command
             return self::SUCCESS;
         }
 
+        if ($edition['picks'] === []) {
+            $this->warn('Tidak ada pilihan baru. Berita dan brief sebelumnya tetap tersimpan.');
+
+            return $edition['searchFailures'] === [] && $edition['problems'] === [] ? self::SUCCESS : self::FAILURE;
+        }
+
         /* Per pick: its own story, then the coverage folded into it, for the
            reader to fall back on when the first will not open. */
         $keys = array_map(
@@ -104,7 +112,7 @@ class CollectNews extends Command
         ));
 
         foreach ($reading['problems'] as $problem) {
-            $this->warn('Claude: '.$problem);
+            $this->warn('OpenAI: '.$problem);
         }
 
         /* The story stored for each pick: the one whose article opened. */
@@ -178,6 +186,6 @@ class CollectNews extends Command
             $desk->judge()->cost(NewsJudge::add($edition['usage'], $reading['usage'])),
         ));
 
-        return self::SUCCESS;
+        return $this->option('brief') ? $this->call('news:brief') : self::SUCCESS;
     }
 }

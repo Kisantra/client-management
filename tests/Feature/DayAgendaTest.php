@@ -32,6 +32,14 @@ it('combines the three sources by local deadline without counting cancelled work
     Task::create(['title' => 'Besok', 'assigned_to' => $this->member->id, 'due_on' => '2026-12-16']);
 
     $this->get(route('dashboard'))->assertInertia(fn ($page) => $page
+        ->where('agenda.scope', 'mine')
+        ->where('agenda.counts.all.today', 2)
+        ->where('agenda.counts.all.late', 0)
+        ->where('agenda.counts.followup.today', 0)
+        ->where('followUps.today', 1)
+        ->has('agenda.items', 2));
+
+    $this->get(route('dashboard', ['scope' => 'team']))->assertInertia(fn ($page) => $page
         ->where('agenda.today', '2026-12-15')
         ->where('followUps.today', 1)
         ->where('agenda.hour', 1)
@@ -53,7 +61,7 @@ it('combines the three sources by local deadline without counting cancelled work
 
     $this->patch(route('leads.follow-ups.update', [$lead, $followUp]), ['done' => true])->assertRedirect();
     expect($lead->refresh()->last_contact_at->toDateString())->toBe('2026-12-15');
-    $this->get(route('dashboard', ['kind' => 'followup', 'agenda' => 'done']))->assertInertia(fn ($page) => $page
+    $this->get(route('dashboard', ['scope' => 'team', 'kind' => 'followup', 'agenda' => 'done']))->assertInertia(fn ($page) => $page
         ->where('agenda.items.0.id', $followUp->id)->where('agenda.counts.all.finished', 1)
         ->where('followUps.today', 0));
 
@@ -94,7 +102,10 @@ it('validates deadlines and keeps counts independent of the dashboard page', fun
     foreach (range(1, 6) as $i) {
         Task::create(['title' => "Tugas $i", 'due_on' => '2026-12-15']);
     }
-    $this->get(route('dashboard', ['agendaPage' => 2]))->assertInertia(fn ($page) => $page
+    $this->get(route('dashboard'))->assertInertia(fn ($page) => $page
+        ->where('agenda.scope', 'mine')->where('agenda.counts.all.today', 0)->has('agenda.items', 0));
+
+    $this->get(route('dashboard', ['scope' => 'team', 'agendaPage' => 2]))->assertInertia(fn ($page) => $page
         ->where('agenda.counts.all.today', 6)->where('agenda.page', 2)
         ->where('agenda.last', 2)->has('agenda.items', 1));
 });

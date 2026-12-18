@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { CountChip } from '@/components/count-chip';
+import { NewsCover } from '@/components/news-cover';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -434,7 +435,7 @@ type RowProps = {
 function Story({ item, saving, onSave }: RowProps) {
     return (
         <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 border-b border-border py-4 [grid-template-areas:'meta_action'_'title_cover'_'body_body'] last:border-b-0 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:gap-x-5 sm:[grid-template-areas:'cover_meta_action'_'cover_title_action'_'cover_body_action']">
-            <Cover
+            <NewsCover
                 image={item.image}
                 className="w-24 self-start [grid-area:cover] sm:w-36"
             />
@@ -577,50 +578,6 @@ function Headline({ item }: { item: NewsRow }) {
 }
 
 /**
- * The publisher's own cover, shown the way a link preview would be. Their
- * server, not ours: no referrer, so sites that refuse hotlinks still answer.
- * A missing or broken picture leaves a quiet plate of the same size rather
- * than a gap, so the headlines beside it stay aligned.
- */
-function Cover({
-    image,
-    className,
-}: {
-    image: string | null;
-    className?: string;
-}) {
-    const [failed, setFailed] = useState(false);
-
-    return (
-        <div
-            className={cn(
-                'aspect-[16/10] overflow-hidden rounded-md bg-neutral-soft',
-                className,
-            )}
-        >
-            {image && !failed ? (
-                <img
-                    src={image}
-                    alt=""
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={() => setFailed(true)}
-                    className="size-full object-cover"
-                />
-            ) : (
-                <span className="grid size-full place-items-center text-muted-foreground/60">
-                    <Newspaper
-                        className="size-5"
-                        strokeWidth={1.75}
-                        aria-hidden
-                    />
-                </span>
-            )}
-        </div>
-    );
-}
-
-/**
  * The row's one action, kept quiet: on a list of twelve it repeats twelve
  * times, so it reads as a tool beside the story rather than a call to press.
  * Once used it turns into a link to where the idea went.
@@ -727,7 +684,7 @@ function Empty({ narrowed, feed }: { narrowed: boolean; feed: Window }) {
                             Berita pagi disusun otomatis pukul 06.00 WITA, atau
                             jalankan{' '}
                             <code className="rounded bg-neutral-soft px-1 py-px font-mono text-[0.6875rem]">
-                                php artisan news:collect
+                                php artisan news:collect --brief
                             </code>
                             .
                         </>
