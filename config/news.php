@@ -2,12 +2,12 @@
 
 /*
 | The news feed the app gathers for itself: Google News searched for what the
-| team writes about, then read by Claude, which scores each story for whether
+| team writes about, then read by OpenAI, which scores each story for whether
 | it is worth making content from.
 |
-| `php artisan news:collect` runs it every morning and stores the edition;
+| `php artisan news:collect --brief` stores the edition and its daily brief.
 | `php artisan news:review` runs the same thing and writes a CSV instead, for
-| the team to check Claude's choices against their own judgement.
+| the team to check OpenAI's choices against their own judgement.
 */
 
 return [
@@ -41,10 +41,8 @@ return [
     ],
 
     'judge' => [
-        'model' => env('NEWS_JUDGE_MODEL', 'claude-opus-5-5'),
-        /* Scoring headlines is classification, not reasoning at length, so
-           the trial starts low. The review is where that gets checked. */
-        'effort' => env('NEWS_JUDGE_EFFORT', 'low'),
+        'model' => env('NEWS_JUDGE_MODEL', 'gpt-5.4-mini'),
+        'effort' => env('NEWS_JUDGE_EFFORT', 'none'),
         /* Stories per request. Small enough that one failed request loses
            little, large enough that the rubric is not re-sent for every few. */
         'batch' => (int) env('NEWS_JUDGE_BATCH', 50),
@@ -52,10 +50,9 @@ return [
         /* List prices per million tokens for the model above, used only to
            print what a run cost. Change them with the model. */
         'price' => [
-            'input' => 4.00,
-            'output' => 20.00,
-            'cache_write' => 5.00,
-            'cache_read' => 0.20,
+            'input' => 0.75,
+            'output' => 4.50,
+            'cache_read' => 0.075,
         ],
     ],
 

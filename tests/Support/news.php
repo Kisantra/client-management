@@ -1,20 +1,11 @@
 <?php
 
-use Anthropic\Client;
-use GuzzleHttp\Client as Guzzle;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
-use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
-/*
-| Fakes for the news desk's two outside services, shared by the review and the
-| morning run: Google News through Laravel's HTTP fake, Claude through the
-| SDK's own transport. Nothing here ever reaches the network or spends money.
-*/
+// Fake both services using Laravel's HTTP client. No network or API spend.
 
 /** One RSS answer, shaped the way Google News writes it, an hour apart from $from (UTC). */
 function rss(array $titles, string $from = '2026-12-02 10:00:00'): string
@@ -106,69 +97,54 @@ function fakeGoogleNews(array $answers, ?array $sheet = null, string $from = '20
     ]);
 }
 
-/** A Messages API answer whose text is the given JSON. */
-function claudeSays(array $answer): Response
+function openAiSays(array $answer): PromiseInterface
 {
-    return new Response(200, ['Content-Type' => 'application/json'], json_encode([
-        'id' => 'msg_test',
-        'type' => 'message',
-        'role' => 'assistant',
-        'model' => 'claude-opus-5-5',
-        'content' => [['type' => 'text', 'text' => json_encode($answer)]],
-        'stop_reason' => 'end_turn',
-        'stop_sequence' => null,
-        'usage' => ['input_tokens' => 1200, 'output_tokens' => 300],
-    ]));
+    return Http::response([
+        'status' => 'completed',
+        'output' => [
+            ['type' => 'reasoning', 'summary' => []],
+            ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode($answer)]]],
+        ],
+        'usage' => [
+            'input_tokens' => 1200, 'output_tokens' => 300,
+            'input_tokens_details' => ['cached_tokens' => 1024],
+        ],
+    ]);
 }
 
-/** The scoring pass: one row per story, ids counted from one within the batch. */
-function claudeScores(array $items): Response
+function openAiScores(array $items): PromiseInterface
 {
-    return claudeSays(['items' => $items]);
+    return openAiSays(['items' => $items]);
 }
 
-/** The summary pass: ids counted from one over the articles that could be read. */
-function claudeSummaries(array $items): Response
+function openAiSummaries(array $items): PromiseInterface
 {
-    return claudeSays(['items' => $items]);
+    return openAiSays(['items' => $items]);
 }
 
-/** The editor pass: ids counted from one within the shortlist, best first. */
-function claudePicks(array $picks): Response
+function openAiPicks(array $picks): PromiseInterface
 {
-    return claudeSays(['picks' => $picks]);
+    return openAiSays(['picks' => $picks]);
 }
 
-function claudeIsDown(): Response
+function openAiIsDown(): PromiseInterface
 {
-    return new Response(500, ['Content-Type' => 'application/json'], json_encode([
-        'type' => 'error',
-        'error' => ['type' => 'api_error', 'message' => 'Internal server error'],
-    ]));
+    return Http::response(['error' => ['message' => 'Internal server error']], 500);
 }
 
-/**
- * Claude, answering with what it is given in order. Returns the requests it
- * received, so a test can read what was sent.
- */
-function fakeClaude(array $responses): ArrayObject
+function fakeOpenAI(array $responses): ArrayObject
 {
     $sent = new ArrayObject;
-    $stack = HandlerStack::create(new MockHandler($responses));
-    $stack->push(Middleware::history($sent));
+    $sequence = Http::sequence($responses);
+    Http::fake([
+        'https://api.openai.com/v1/responses' => function ($request) use ($sequence, $sent) {
+            $sent[] = $request;
 
-    app()->instance(Client::class, new Client(
-        apiKey: 'test-key',
-        requestOptions: ['transporter' => new Guzzle(['handler' => $stack]), 'maxRetries' => 0],
-    ));
+            return $sequence($request);
+        },
+    ]);
 
     return $sent;
-}
-
-/** The body of the nth request Claude received, decoded. */
-function claudeRequest(ArrayObject $sent, int $index): array
-{
-    return json_decode((string) $sent[$index]['request']->getBody(), true);
 }
 
 /** @return array<int, array<string, string>> */

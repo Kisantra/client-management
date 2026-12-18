@@ -1,6 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { cn } from '@/lib/utils';
-import { leads } from '@/routes';
+import { clients, leads } from '@/routes';
 import { archive as leadArchive } from '@/routes/leads';
 
 export type PipelineStage = {
@@ -40,17 +40,9 @@ export function PipelineList({
                 </span>
             </p>
 
-            <p className="mb-2 text-xs leading-relaxed text-muted-foreground">
-                <span className="font-semibold text-destructive">Mandek</span> =
-                lead yang berhenti bergerak melewati batas wajar tahapnya.
-            </p>
-
             <ul className="flex flex-col">
                 {stages.map((stage, index) => {
-                    const share = Math.max(
-                        Math.round((stage.count / widest) * 100),
-                        3,
-                    );
+                    const share = (stage.count / widest) * 100;
                     const stalledShare = stage.count
                         ? (stage.stalled / stage.count) * 100
                         : 0;
@@ -58,12 +50,17 @@ export function PipelineList({
                     return (
                         <li key={stage.key}>
                             <Link
-                                href={leads({
-                                    query: {
-                                        tahap: stage.key,
-                                        periode: 'semua',
-                                    },
-                                })}
+                                href={
+                                    stage.key === 'client'
+                                        ? clients()
+                                        : leads({
+                                              query: {
+                                                  tahap: stage.key,
+                                                  pj: 'semua',
+                                                  periode: 'semua',
+                                              },
+                                          })
+                                }
                                 prefetch
                                 className="group/stage -mx-2 flex items-center gap-2.5 rounded-md px-2 py-1 text-[0.8438rem] transition-colors hover:bg-neutral-soft sm:gap-3"
                             >
@@ -128,7 +125,7 @@ export function PipelineList({
                                                 hari
                                             </>
                                         ) : (
-                                            'lancar'
+                                            '—'
                                         )}
                                     </span>
                                 </span>

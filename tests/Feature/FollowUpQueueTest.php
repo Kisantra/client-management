@@ -114,6 +114,8 @@ it('says how many more are waiting beyond the ones it shows', function () {
         ->assertInertia(fn ($page) => $page
             // Seven on the panel, the rest counted in the footer.
             ->has('followUps.items', 7)
+            ->where('followUps.overdue', 8)
+            ->where('followUps.today', 2)
             ->where('followUps.rest', 3)
         );
 });

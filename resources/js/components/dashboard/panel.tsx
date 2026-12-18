@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 type Props = {
+    id?: string;
     title: string;
     meta?: ReactNode;
     action?: ReactNode;
@@ -12,6 +13,7 @@ type Props = {
 };
 
 export function Panel({
+    id,
     title,
     meta,
     action,
@@ -22,6 +24,7 @@ export function Panel({
 }: Props) {
     return (
         <section
+            id={id}
             className={cn(
                 'flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card p-5 shadow-lift',
                 className,

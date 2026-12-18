@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * One morning's brief: what the day is about, and what can be made from it.
  *
- * Written by `news:sync` out of the pipeline's own sheet. The team reads this
+ * Written by `news:brief` or imported by `news:sync`. The team reads this
  * before the news log — it is three topics and a handful of ideas instead of
  * thirty headlines, and its links go to the publisher rather than through a
  * redirect.

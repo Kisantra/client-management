@@ -5,6 +5,7 @@ use App\Models\Content;
 use App\Models\Lead;
 use App\Models\Letter;
 use App\Models\LetterTemplate;
+use App\Models\NewsItem;
 use App\Models\Task;
 use App\Models\User;
 use App\Support\RolePermissions;
@@ -100,7 +101,7 @@ it('excludes blocked data from dashboards, activity, sidebars and related module
     $this->get(route('leads.show', $lead))->assertForbidden();
     $this->get(route('dashboard'))->assertInertia(fn ($page) => $page
         ->where('counts.leads', 0)->where('counts.team', 0)->where('monthlyLeads', [])->where('followUps', [])
-        ->missing('summary.leads')->where('agenda.counts.followup.today', 0));
+        ->missing('summary.leads')->missing('summary.stalled')->where('agenda.counts.followup.today', 0));
     $this->get(route('activity'))->assertDontSee('Rahasia');
     $this->get(route('content', ['konten' => $piece->id]))->assertInertia(fn ($page) => $page->where('selected.leads', []));
     $this->post(route('content.status.store', $piece), ['status' => 'published'])->assertForbidden();
@@ -141,11 +142,15 @@ it('can turn every module off for unassigned accounts and removes their shared d
     expect(Task::count())->toBe(0);
 });
 
-it('hides the content picker and content workload when content is blocked', function () {
+it('hides the content picker, workload and news when content is blocked', function () {
+    NewsItem::create([
+        'title' => 'Berita internal', 'source' => 'Media', 'score' => 10,
+        'published_at' => now(), 'picked_on' => now('Asia/Makassar')->toDateString(),
+    ]);
     $this->patch($this->url, ['permissions' => ['content' => 'off', 'reports' => 'off'] + $this->defaults, 'revision' => 0])->assertSessionHasNoErrors();
     $this->actingAs($this->manager);
     $this->get(route('leads.create'))->assertInertia(fn ($page) => $page->where('contents', []));
     $this->get(route('team'))->assertInertia(fn ($page) => $page->where('totals.active', 0));
-    $this->get(route('dashboard'))->assertInertia(fn ($page) => $page->where('load', [])->missing('summary.published')->where('counts.content', 0));
+    $this->get(route('dashboard'))->assertInertia(fn ($page) => $page->where('load', [])->where('hotNews', null)->missing('summary.published')->where('counts.content', 0));
     $this->post(route('notifications.read-all'))->assertForbidden();
 });

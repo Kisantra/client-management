@@ -13,8 +13,8 @@ use Inertia\Response;
 /**
  * The morning brief: what the day is about, and what can be made from it.
  *
- * Read-only on this side — `news:sync` writes it out of the team's pipeline
- * sheet. The one thing a person does here is take an idea, which lands on the
+ * The daily edition comes from `news:brief`, the archive from `news:sync`.
+ * The one thing a person does here is take an idea, which lands on the
  * content backlog and is remembered on the row, so nobody sends the same one
  * twice before the ten o'clock meeting.
  */

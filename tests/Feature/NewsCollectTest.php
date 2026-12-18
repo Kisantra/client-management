@@ -10,7 +10,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 
 /*
-| The morning edition, stored. Google News and Claude are faked (see
+| The morning edition, stored. Google News and OpenAI are faked (see
 | tests/Support/news.php). "Now" is 09:00 WITA on 3 December.
 */
 
@@ -23,7 +23,7 @@ beforeEach(function () {
 
     config([
         'news.queries' => ['pajak'],
-        'services.anthropic.key' => 'test-key',
+        'services.openai.key' => 'test-key',
         'news.judge.batch' => 50,
         'news.daily_limit' => 10,
     ]);
@@ -67,9 +67,9 @@ it('stores the morning edition, one story per event, and nothing else', function
     usualMorning();
 
     /* The shortlist reads PTKP, PTKP_AGAIN, CORETAX. */
-    fakeClaude([
-        claudeScores(usualScores()),
-        claudePicks([
+    fakeOpenAI([
+        openAiScores(usualScores()),
+        openAiPicks([
             ['id' => 1, 'topic' => 'Kajian PTKP 2027', 'same_as' => [2]],
             ['id' => 3, 'topic' => 'Tenggat billing Coretax', 'same_as' => []],
         ]),
@@ -99,9 +99,9 @@ it('keeps to the daily limit even when the editor offers more', function () {
     config(['news.daily_limit' => 1]);
     usualMorning();
 
-    fakeClaude([
-        claudeScores(usualScores()),
-        claudePicks([
+    fakeOpenAI([
+        openAiScores(usualScores()),
+        openAiPicks([
             ['id' => 1, 'topic' => 'PTKP', 'same_as' => []],
             ['id' => 3, 'topic' => 'Coretax', 'same_as' => []],
         ]),
@@ -117,21 +117,21 @@ it('leaves out what an earlier morning showed, and tells the editor what that wa
     usualMorning();
 
     /* Without the stored story the batch reads PTKP_AGAIN, CORETAX, VEHICLES. */
-    $sent = fakeClaude([
-        claudeScores([
+    $sent = fakeOpenAI([
+        openAiScores([
             ['id' => 1, 'score' => 9, 'category' => 'Kebijakan', 'reason' => 'PTKP lagi.'],
             ['id' => 2, 'score' => 9, 'category' => 'DJP/Operasional', 'reason' => 'Coretax.'],
             ['id' => 3, 'score' => 1, 'category' => 'Lainnya', 'reason' => 'Kendaraan.'],
         ]),
-        claudePicks([['id' => 2, 'topic' => 'Tenggat billing Coretax', 'same_as' => []]]),
+        openAiPicks([['id' => 2, 'topic' => 'Tenggat billing Coretax', 'same_as' => []]]),
     ]);
 
     $this->artisan('news:collect')
         ->expectsOutputToContain('(1 sudah pernah tampil)')
         ->assertSuccessful();
 
-    expect(claudeRequest($sent, 0)['messages'][0]['content'])->not->toContain('Kaji Kenaikan PTKP')
-        ->and(claudeRequest($sent, 1)['messages'][0]['content'])
+    expect($sent[0]['input'])->not->toContain('Kaji Kenaikan PTKP')
+        ->and($sent[1]['input'])
         ->toContain("Sudah tampil beberapa hari terakhir:\n- Kaji Kenaikan PTKP");
 
     expect(NewsItem::count())->toBe(2);
@@ -145,9 +145,9 @@ it('replaces the morning\'s choices on a second run, but keeps one turned into a
 
     usualMorning();
 
-    fakeClaude([
-        claudeScores(usualScores()),
-        claudePicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => [2]]]),
+    fakeOpenAI([
+        openAiScores(usualScores()),
+        openAiPicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => [2]]]),
     ]);
 
     $this->artisan('news:collect')->assertSuccessful();
@@ -162,10 +162,10 @@ it('falls back to the highest scores when the editor cannot be reached', functio
     config(['news.daily_limit' => 2]);
     usualMorning();
 
-    fakeClaude([claudeScores(usualScores()), claudeIsDown()]);
+    fakeOpenAI([openAiScores(usualScores()), openAiIsDown()]);
 
     $this->artisan('news:collect')
-        ->expectsOutputToContain('Claude:')
+        ->expectsOutputToContain('OpenAI:')
         ->assertSuccessful();
 
     /* Unedited, so the same event can appear twice — worse than an edited
@@ -180,7 +180,7 @@ it('keeps the page as it was when nothing could be judged', function () {
     $earlier = storedStory('Pilihan Pagi Ini - Media', ['picked_on' => '2026-12-03']);
     usualMorning();
 
-    fakeClaude([claudeIsDown()]);
+    fakeOpenAI([openAiIsDown()]);
 
     $this->artisan('news:collect')
         ->expectsOutputToContain('Tidak ada berita yang berhasil dinilai')
@@ -191,10 +191,10 @@ it('keeps the page as it was when nothing could be judged', function () {
 });
 
 it('will not run without a key', function () {
-    config(['services.anthropic.key' => null]);
+    config(['services.openai.key' => null]);
 
     $this->artisan('news:collect')
-        ->expectsOutputToContain('ANTHROPIC_API_KEY belum diisi')
+        ->expectsOutputToContain('OPENAI_API_KEY belum diisi')
         ->assertFailed();
 
     Http::assertNothingSent();
@@ -203,9 +203,9 @@ it('will not run without a key', function () {
 it('stores nothing on a dry run', function () {
     usualMorning();
 
-    fakeClaude([
-        claudeScores(usualScores()),
-        claudePicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => [2]]]),
+    fakeOpenAI([
+        openAiScores(usualScores()),
+        openAiPicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => [2]]]),
     ]);
 
     $this->artisan('news:collect --dry-run')
@@ -222,6 +222,7 @@ it('runs every morning at six WITA, an hour before the team opens the app', func
         ->first(fn ($event) => str_contains((string) $event->command, 'news:collect'));
 
     expect($event)->not->toBeNull()
+        ->and($event->command)->toContain('news:collect --brief')
         ->and($event->expression)->toBe('0 6 * * *')
         ->and($event->timezone)->toBe('Asia/Makassar');
 });
@@ -232,13 +233,13 @@ it('opens each pick\'s article for its picture and a summary', function () {
         CORETAX => articlePage(articleText('billing Coretax'), 'https://img.test/coretax.jpg'),
     ]);
 
-    $sent = fakeClaude([
-        claudeScores(usualScores()),
-        claudePicks([
+    $sent = fakeOpenAI([
+        openAiScores(usualScores()),
+        openAiPicks([
             ['id' => 1, 'topic' => 'Kajian PTKP 2027', 'same_as' => [2]],
             ['id' => 3, 'topic' => 'Tenggat billing Coretax', 'same_as' => []],
         ]),
-        claudeSummaries([
+        openAiSummaries([
             ['id' => 1, 'summary' => 'Pemerintah mengkaji PTKP. Karyawan perlu memantau.'],
             ['id' => 2, 'summary' => 'Tenggat billing Coretax mendekat. Wajib pajak perlu membayar.'],
         ]),
@@ -255,7 +256,7 @@ it('opens each pick\'s article for its picture and a summary', function () {
         ->and($ptkp->summary)->toBe('Pemerintah mengkaji PTKP. Karyawan perlu memantau.')
         ->and($ptkp->url)->toStartWith('https://news.google.com/rss/articles/');
 
-    $asked = claudeRequest($sent, 2)['messages'][0]['content'];
+    $asked = $sent[2]['input'];
 
     expect($asked)->toContain('Artikel 1: Kaji Kenaikan PTKP')
         ->toContain('Paragraf 1 berita tentang kajian PTKP')
@@ -268,10 +269,10 @@ it('reads the same event from another outlet when the pick\'s own article will n
         PTKP_AGAIN => articlePage(articleText('PTKP dari Kontan')),
     ]);
 
-    fakeClaude([
-        claudeScores(usualScores()),
-        claudePicks([['id' => 1, 'topic' => 'Kajian PTKP 2027', 'same_as' => [2]]]),
-        claudeSummaries([['id' => 1, 'summary' => 'Ringkasan dari Kontan.']]),
+    fakeOpenAI([
+        openAiScores(usualScores()),
+        openAiPicks([['id' => 1, 'topic' => 'Kajian PTKP 2027', 'same_as' => [2]]]),
+        openAiSummaries([['id' => 1, 'summary' => 'Ringkasan dari Kontan.']]),
     ]);
 
     $this->artisan('news:collect')->assertSuccessful();
@@ -291,9 +292,9 @@ it('keeps the picture of an article with nothing in it to summarise', function (
     ]);
 
     /* No third request: there was nothing worth summarising. */
-    $sent = fakeClaude([
-        claudeScores(usualScores()),
-        claudePicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => []]]),
+    $sent = fakeOpenAI([
+        openAiScores(usualScores()),
+        openAiPicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => []]]),
     ]);
 
     $this->artisan('news:collect')->assertSuccessful();
@@ -308,14 +309,14 @@ it('keeps the pictures when the summaries cannot be written', function () {
         PTKP => articlePage(articleText('kajian PTKP'), 'https://img.test/ptkp.jpg'),
     ]);
 
-    fakeClaude([
-        claudeScores(usualScores()),
-        claudePicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => []]]),
-        claudeIsDown(),
+    fakeOpenAI([
+        openAiScores(usualScores()),
+        openAiPicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => []]]),
+        openAiIsDown(),
     ]);
 
     $this->artisan('news:collect')
-        ->expectsOutputToContain('Claude:')
+        ->expectsOutputToContain('OpenAI:')
         ->assertSuccessful();
 
     expect(NewsItem::sole()->image_url)->toBe('https://img.test/ptkp.jpg')
@@ -331,7 +332,7 @@ it('fills in a stored morning\'s missing pictures and summaries without choosing
 
     fakeGoogleNews([], articles: [PTKP => articlePage(articleText('kajian PTKP'), 'https://img.test/ptkp.jpg')]);
 
-    $sent = fakeClaude([claudeSummaries([['id' => 1, 'summary' => 'Ringkasan PTKP.']])]);
+    $sent = fakeOpenAI([openAiSummaries([['id' => 1, 'summary' => 'Ringkasan PTKP.']])]);
 
     $this->artisan('news:summarize')
         ->expectsOutputToContain('1 berita dicoba · 1 dengan foto, 1 dengan ringkasan')

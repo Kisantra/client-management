@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\ContentIdea;
+use App\Models\NewsBrief;
 use App\Models\NewsItem;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -189,4 +190,50 @@ it('keeps a morning\'s edition together, best first, apart from the archive', fu
             ->where('days.2.key', '2026-09-02')
             ->where('days.2.items.0.title', 'Arsip kemarin')
         );
+});
+
+it('shows up to four stories from one recent edition on the dashboard, with its own brief', function () {
+    // 06.00 WITA, while the application clock still reads the previous date.
+    Carbon::setTestNow('2026-09-02 22:00:00');
+    $edition = ['picked_on' => '2026-09-03'];
+    story(['title' => 'Arsip', 'score' => 10]);
+    story(['title' => 'Kemarin', 'score' => 10, 'picked_on' => '2026-09-02']);
+    story(['title' => 'Besok', 'score' => 10, 'picked_on' => '2026-09-04']);
+    foreach (range(1, 4) as $hour) {
+        story($edition + ['title' => "Pilihan {$hour}", 'score' => 9, 'published_at' => "2026-09-02 1{$hour}:00:00"]);
+    }
+    story($edition + [
+        'score' => 10,
+        'title' => 'Berita utama',
+        'image_url' => 'https://example.test/cover.jpg',
+        'article_url' => 'https://example.test/utama',
+    ]);
+    $brief = NewsBrief::create([
+        'published_at' => '2026-09-03 06:00:00', 'fingerprint' => sha1('brief'),
+        'raw' => 'Brief', 'topics' => [], 'extras' => [],
+    ]);
+
+    $this->get(route('dashboard'))->assertOk()->assertInertia(fn ($page) => $page
+        ->where('hotNews.date', '2026-09-03')
+        ->where('hotNews.briefId', $brief->id)
+        ->has('hotNews.items', 4)
+        ->where('hotNews.items.0.title', 'Berita utama')
+        ->where('hotNews.items.0.image', 'https://example.test/cover.jpg')
+        ->where('hotNews.items.0.url', 'https://example.test/utama')
+        ->where('hotNews.items.0.summary', 'Berlaku untuk periode September.')
+        ->where('hotNews.items.1.title', 'Pilihan 4')
+        ->where('hotNews.items.3.title', 'Pilihan 2'));
+});
+
+it('keeps the latest edition distinct and retires it after a week', function () {
+    story(['picked_on' => '2026-09-01', 'score' => 10]);
+    story(['picked_on' => '2026-09-02', 'score' => 9]);
+    story(['title' => 'Arsip', 'score' => 10]);
+    $this->get(route('dashboard'))->assertInertia(fn ($page) => $page
+        ->where('hotNews.date', '2026-09-02')
+        ->where('hotNews.briefId', null)
+        ->has('hotNews.items', 1));
+
+    Carbon::setTestNow('2026-09-09 00:00:00');
+    $this->get(route('dashboard'))->assertInertia(fn ($page) => $page->where('hotNews', null));
 });

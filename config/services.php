@@ -75,10 +75,7 @@ return [
     ],
 
     /*
-     | The team's news pipeline writes every morning into a Google Sheet; the
-     | app reads the tab it fills. The sheet is published to the web, so there
-     | is no credential here — which also means its sharing setting is the
-     | only thing standing in front of it.
+     | The old news and brief archive, available to news:sync as public CSV.
      */
     'news_sheet' => [
         'id' => env('NEWS_SHEET_ID', '1F-Fehwq_5NlCwpOX1ZaVQ5o-kzJylofWY-2lVsWaEqc'),
@@ -103,12 +100,13 @@ return [
     ],
 
     /*
-     | Claude reads the news feed: it scores each story found on Google News
+     | OpenAI reads the news feed: it scores each story found on Google News
      | for whether the team should make content from it. Without a key the
      | feed can still be gathered, just not judged. See config/news.php.
      */
-    'anthropic' => [
-        'key' => env('ANTHROPIC_API_KEY'),
+    'openai' => [
+        'key' => env('OPENAI_API_KEY'),
+        'timeout' => (int) env('OPENAI_TIMEOUT', 120),
     ],
 
     /*

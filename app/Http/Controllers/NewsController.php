@@ -15,8 +15,8 @@ use Inertia\Response;
 /**
  * The news the content is made from: regulations, announcements, issues.
  *
- * Read-only on this side: the feed is written by `news:sync` out of the team's
- * pipeline sheet. A story can be turned into an idea in one press, and the row
+ * The daily feed comes from `news:collect`, the archive from `news:sync`.
+ * A story can be turned into an idea in one press, and the row
  * remembers that it was.
  *
  * The archive is two thousand stories deep and every one of them used to be

@@ -11,11 +11,13 @@ The authenticated dashboard at `/dashboard` plus the app shell it sits in (sideb
 
 ## Audience and job
 
-The firm's own digital marketing team, 8–20 people, opening the app at the start of the working day. The job is two things at once, and the order matters: first "what do I owe today and what is already late", then "how are the pipeline and the content doing". The user chose that order explicitly; today's work sits above the condition read, never below it.
+The firm's own digital marketing team, 8–20 people, opening the app at the start of the working day. The user wants today's work, team follow-ups, and stalled leads visible first, including on a phone. News and monthly performance come after those priorities.
 
 ## What the surface must answer
 
-- Which tasks are due today, who owns them, and **which stage a late item is stuck in** — not merely that it is late.
+- What work is scheduled today, who owns it, and how much is left?
+- Which follow-ups are overdue or due today, and who should contact the lead?
+- Which active leads have spent the longest in their current stage? Show their owners and links to the lead records. Exclude clients and closed leads.
 - Where every lead stands across the six confirmed stages, and how many in each stage have stopped moving.
 - Which channel actually produces leads per piece of content published.
 - Whether the workload is spread or piled on one person.
@@ -35,9 +37,9 @@ The firm's own digital marketing team, 8–20 people, opening the app at the sta
 
 The pipeline row: one glance shows both the size of a stage and the portion of it that has stopped moving, in the same bar.
 
-## Unresolved
+## Data and navigation
 
-- Role and permission split inside the team is undecided, so no per-role view exists yet.
-- Metrics are static sample data. The read models must stay shaped so Meta/GA4/TikTok can be attached later without reshaping the surface.
-- App name and logo mark are placeholders; the firm supplied no identity.
-- "Lihat semua" on today's tasks currently points back at the dashboard until the Task module exists.
+- Use live records for the modules the user can view. Hide empty queues while retaining the counts for each accessible priority.
+- The dashboard agenda opens with Tugas saya first and selected. Tim shows the shared agenda. Follow-ups and stalled leads keep their team scope.
+- Today's agenda already includes scheduled follow-ups. The three counts describe overlapping groups of work.
+- Keep task filters when opening the full list. The follow-up total leads to the queue. The stalled count opens the matching list across all periods and owners.

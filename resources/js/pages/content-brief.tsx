@@ -614,11 +614,11 @@ function Empty() {
                 </span>
                 <p className="text-sm font-bold">Belum ada brief tersimpan</p>
                 <p className="max-w-[42ch] text-xs leading-relaxed text-muted-foreground">
-                    Jalankan{' '}
+                    Brief disusun dari berita pilihan setiap pagi. Jalankan{' '}
                     <code className="rounded bg-neutral-soft px-1 py-px font-mono text-[0.6875rem]">
-                        php artisan news:sync
+                        php artisan news:brief
                     </code>{' '}
-                    untuk menarik brief dari sheet tim.
+                    untuk menyusun brief dari berita hari ini.
                 </p>
             </div>
         </section>

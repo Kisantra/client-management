@@ -10,12 +10,16 @@ type Selection = Partial<Pick<Agenda, 'scope' | 'tab' | 'kind' | 'page'>> & {
 };
 export type AgendaChange = (change: Selection) => void;
 
-export function agendaParams(agenda: Agenda, change: Selection = {}) {
+export function agendaParams(
+    agenda: Agenda,
+    change: Selection = {},
+    defaultScope: Agenda['scope'] = 'team',
+) {
     const { tab, kind, scope } = { ...agenda, ...change };
 
     return {
         agenda: tab === 'today' ? undefined : tab,
-        scope: scope === 'team' ? undefined : scope,
+        scope: scope === defaultScope ? undefined : scope,
         kind: kind === 'all' ? undefined : kind,
         agendaPage: change.page,
     };
@@ -69,7 +73,9 @@ export function useAgenda(agenda: Agenda, surface: 'dashboard' | 'tasks') {
     const go: AgendaChange = (change) => {
         router.get(
             full ? tasks.url() : dashboard.url(),
-            full ? taskParams(agenda, change) : agendaParams(agenda, change),
+            full
+                ? taskParams(agenda, change)
+                : agendaParams(agenda, change, 'mine'),
             {
                 preserveScroll: true,
                 preserveState: true,
