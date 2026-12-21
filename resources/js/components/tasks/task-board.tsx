@@ -225,6 +225,7 @@ function CardBody({
                             aria-hidden
                         />
                         {item.detail}
+                        {item.outcome && ' · ' + item.outcome}
                     </span>
                 )}
                 {item.kind === 'content' && (

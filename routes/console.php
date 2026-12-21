@@ -20,3 +20,8 @@ Schedule::command('news:sync')
     ->dailyAt('08:30')
     ->withoutOverlapping()
     ->onFailure(fn () => logger()->warning('news:sync gagal menarik sheet berita.'));
+
+// Catch follow-ups booked after the morning run, once per recipient and milestone.
+Schedule::command('followups:remind')
+    ->hourly()->between('07:00', '23:00')
+    ->timezone('Asia/Makassar')->withoutOverlapping();

@@ -117,7 +117,9 @@ export function NotificationBell() {
                                 }}
                                 className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-primary-deep hover:underline"
                             >
-                                Buka konten{' '}
+                                {data.kind === 'followup'
+                                    ? 'Buka lead'
+                                    : 'Buka konten'}{' '}
                                 <ArrowUpRight
                                     aria-hidden
                                     className="size-3.5"

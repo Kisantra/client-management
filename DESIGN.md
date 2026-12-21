@@ -260,9 +260,15 @@ A cool, slightly green-shifted neutral field carrying one teal voice and one bri
 
 The shell is a persistent 16rem sidebar (3rem when collapsed to icons, an 18rem sheet on mobile) with an inset content pane, and a 4rem header that tightens to 3.5rem when the sidebar collapses. The header carries breadcrumbs, a search field that becomes a toggling drawer below `md`, and two icon actions.
 
-The dashboard is a single vertical stack at 20px rhythm, padded 16px on mobile and 24px from `sm`. Its three bands are: a four-up stat row, then two panel rows each split `1.5fr / 1fr` at `xl`. Below `xl` every row collapses to one column, and the stat row holds at two columns rather than one, so the tiles stay a block instead of becoming a tower. In the first panel row the DOM order is reversed against the visual order so today's tasks land first on a phone — the ordering promise of the surface, kept at every width.
+The dashboard opens with a compact greeting, date and creation actions. Three priority widgets share a row from 45rem of dashboard width. On narrower screens the first two sit side by side and the third spans the row below.
 
-Spacing rhythm: 20px between page bands, 16px between panels, 12-16px between tiles, 20px inside a panel, 18px inside a stat tile, 10-12px between rows inside a list. Breakpoints in use are `sm` (640px), `md` (768px), and `xl` (1280px); the dashboard grid has no `lg` step.
+- The teal task widget shows today's total and remaining work. A segmented dial shows the percentage complete when tasks are scheduled.
+- **Follow-up tim** pairs the total with a proportional bar and separate counts for overdue follow-ups in red and those due today in teal.
+- **Lead mandek** keeps **Tanpa jadwal** and **Hubungi lagi** beside the stalled count, even on phones. Each link opens its filtered list and appears only when its count is positive.
+
+Show only modules the user can access and omit empty lead queues. The personal agenda comes first, followed by team follow-ups and stalled leads. Keep all six pipeline stages together and include the interactive twelve-month lead chart in the monthly summary when there is history. An empty news edition takes one short row with a link to all news.
+
+Leave 14px between dashboard sections and panels. A single column becomes two equal, independent stacks at 45rem of dashboard width, so expanding a queue leaves the other column in place. A final unpaired panel spans the full width. At 112rem, dashboards with four or five panels show the first four in one row.
 
 ### Named Rules
 
@@ -270,9 +276,9 @@ Spacing rhythm: 20px between page bands, 16px between panels, 12-16px between ti
 
 **A thin list reaches, it does not pad.** A panel whose height is set by a taller neighbour and whose list ends early has two honest answers and one dishonest one. The dishonest one is loosening the rows until they fill. The honest ones are pinning a summary to the foot so the leftover reads as a margin, and reaching further into the same question — a week's queue that runs short takes the next week's work and rules a named line before it. Never filler; the same question asked one step further out.
 
-**The Short-Panel Rule.** Two panels in a row keep the same height whether their content does or not, so the shorter one puts its closing note in the panel's footer slot rather than trailing it after the content. The height the row obliges it to keep then reads as a margin above a footer instead of a hole after a table.
+**The Short-Panel Rule.** In equal-height rows, put the shorter panel's closing note in its footer. Dashboard panels keep their natural height.
 
-**The No-Sideways-Scroll Rule.** The page never scrolls horizontally. Wide content owns its own scroll: the twelve-month chart and the channel table each sit in an `overflow-x-auto` container with a min-width floor (26rem and 22rem), the content pane is `overflow-x-clip`, and every flex row holding a truncating label carries `min-w-0`.
+**The No-Sideways-Scroll Rule.** The page never scrolls horizontally. The twelve-month chart fits all bars in its panel and labels alternate months below 24rem. The channel table scrolls inside its own container with a 22rem minimum width. The content pane uses `overflow-x-clip` and every flex row holding a truncating label carries `min-w-0`.
 
 **The Two-Line Label Rule.** In the stat row below `xl`, the label slot reserves a fixed minimum height so a wrapping two-word label cannot knock its row-mate's figure off the shared baseline.
 
@@ -364,7 +370,7 @@ A list of things that can be compared is a run of strips, not a table. Each stri
 - **What a drop is allowed to mean.** A drop writes exactly one field, so a field a piece can hold several of at once takes no cards — channel columns are read-only, because moving a piece into one says nothing about the others. Going live is not a drop either: publishing records a date and a link, and both belong with the piece, so the board refuses it and points there.
 
 ### Signature Component: The Pipeline Row
-The system's memorable moment and the pattern new data rows should imitate. One row per stage: a fixed-width stage label, a fully-rounded Quiet Surface track whose teal fill is scaled to the *widest* stage (with a 3% floor so a near-empty stage still registers), a red segment nested inside that fill showing the stalled share, then a tabular count and a stalled read-out. Size and trouble are legible in one glance, in one bar. The whole row is a prefetching link into the filtered lead list, and hovering tints the row with Quiet Surface. Below `sm` the stalled column collapses to a bare number with an em-dash for "none", and a persistent uppercase header row keeps that number from reading as an unexplained red figure.
+Each row pairs a fixed-width stage label with a bar, a tabular total and a stalled count. Scale the fill to the largest stage. A nonempty stage gets at least `max(3%, 6px)` of the track. The red segment shows the stalled share and leaves at least 2px of teal visible even when every lead has stalled. Empty stages show only the track. Below 27rem of panel width, the **Mandek** column shows just the count or an em dash. The whole row links to the matching list and takes a Quiet Surface tint on hover.
 
 ### Motion
 One authored moment, and it is an entrance, not an effect: `settle-in` runs 520ms on `cubic-bezier(0.16, 1, 0.3, 1)` from 55% opacity and a 6px offset — already visible at frame one — on the dashboard body and each module placeholder. Everything else is state feedback measured in 150-200ms color transitions: chart bars brightening on hover, the value tooltip fading in, nav and row hover tints, button fills. The one other authored moment is `pick-up`: 160ms on the same curve, rotating a dragged card from flat to 2.5 degrees as it leaves the column, because a page never tilts and a hand does. `prefers-reduced-motion: reduce` removes both animations outright — a card picked up under that setting is still tilted and shadowed, it simply does not animate into it.

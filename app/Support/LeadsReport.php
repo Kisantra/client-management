@@ -344,7 +344,8 @@ final class LeadsReport
 
         $owed = LeadFollowUp::query()
             ->where('done', false)
-            ->whereDate('scheduled_for', '<=', CarbonImmutable::now()->toDateString())
+            ->whereRelation('lead', 'status', Lead::ACTIVE)
+            ->whereDate('scheduled_for', '<=', DayAgenda::today())
             ->count();
 
         return [

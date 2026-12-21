@@ -5,25 +5,26 @@ import {
     Check,
     ChevronRight,
     ClipboardList,
+    ListChecks,
     FileText,
     MessageCircle,
     Pencil,
     Plus,
-    Sun,
     UsersRound,
     UserRound,
 } from 'lucide-react';
 import { useState } from 'react';
 import { ChannelMarks } from '@/components/content/channel-marks';
-import { TaskEditor } from '@/components/dashboard/task-editor';
+import { WidgetHeading } from '@/components/dashboard/panel';
 import { FilterSelect } from '@/components/filter-select';
+import { FollowUpResultDialog } from '@/components/leads/followup-result-dialog';
 import { ListPager } from '@/components/list-pager';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { kinds, tabNames } from '@/data/agenda';
 import type { Agenda, AgendaItem, AgendaTab, TaskKind } from '@/data/agenda';
 import { entryDate } from '@/data/leads';
-import { agendaParams, useAgenda } from '@/hooks/use-agenda';
+import { agendaParams } from '@/hooks/use-agenda';
 import type { AgendaChange } from '@/hooks/use-agenda';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
@@ -48,48 +49,49 @@ const emptyMessage = {
     done: 'Belum ada tugas yang selesai.',
 };
 
-export function MyDay({ agenda }: { agenda: Agenda }) {
+export function MyDay({
+    agenda,
+    go,
+    pending,
+    failed,
+    onEdit,
+}: AgendaControl & {
+    pending: boolean;
+    failed: boolean;
+    onEdit: (item: AgendaItem | null) => void;
+}) {
     const can = usePermissions();
-    const { edit, setEdit, go, pending, failed, showNewTask } = useAgenda(
-        agenda,
-        'dashboard',
-    );
 
     return (
         <section
             aria-label="Agenda kerja"
-            className="@container flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card p-4 shadow-lift sm:p-5"
+            className="@container min-w-0 overflow-hidden rounded-xl border border-border bg-card p-4 pb-0 shadow-lift"
         >
-            <header className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="flex items-center gap-2 text-lg font-extrabold tracking-[-0.02em]">
-                    <Sun
-                        className="size-5 text-primary"
-                        strokeWidth={2}
-                        aria-hidden
-                    />
-                    Agenda kerja
-                </h2>
+            <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                <WidgetHeading icon={ListChecks}>Agenda kerja</WidgetHeading>
                 <AgendaScope
                     scope={agenda.scope}
                     go={go}
                     order={['mine', 'team']}
+                    compact
                 />
             </header>
-
-            <AgendaTabs agenda={agenda} go={go} />
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <KindFilter kind={agenda.kind} go={go} compact />
-                {can('tasks') && (
-                    <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setEdit(null)}
-                        className="bg-primary-soft text-xs font-bold text-primary-deep hover:text-primary-deep"
-                    >
-                        <Plus aria-hidden />
-                        Tambah tugas
-                    </Button>
-                )}
+            <div className="mt-2 flex flex-col @min-[27rem]:flex-row @min-[27rem]:items-center @min-[27rem]:gap-2 @min-[27rem]:border-b @min-[27rem]:border-border">
+                <AgendaTabs agenda={agenda} go={go} compact />
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 @min-[27rem]:mt-0">
+                    <KindFilter kind={agenda.kind} go={go} compact />
+                    {can('tasks') && (
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => onEdit(null)}
+                            className="bg-primary-soft text-xs font-bold text-primary-deep hover:text-primary-deep @min-[29rem]/dashboard:hidden"
+                        >
+                            <Plus aria-hidden />
+                            Tambah tugas
+                        </Button>
+                    )}
+                </div>
             </div>
             {failed && (
                 <p role="alert" className="mt-3 text-sm text-destructive">
@@ -100,39 +102,32 @@ export function MyDay({ agenda }: { agenda: Agenda }) {
                 aria-live="polite"
                 aria-busy={pending}
                 className={cn(
-                    'my-3 flex-1 transition-opacity',
-                    agenda.items.length === 0 && 'grid content-center',
-                    pending && 'opacity-60',
+                    'transition-opacity',
+                    pending && 'pointer-events-none opacity-60',
                 )}
             >
-                <AgendaList agenda={agenda} go={go} onEdit={setEdit} />
+                <AgendaList agenda={agenda} go={go} onEdit={onEdit} compact />
             </div>
-            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-[0.8438rem] font-bold text-primary-deep">
+            <footer className="-mx-4 flex flex-wrap items-center justify-between gap-x-2 border-t border-border bg-neutral-soft/55 px-4 py-2 text-xs font-bold text-primary-deep @min-[22rem]:text-[0.8438rem]">
                 {can('content', 'view') && (
                     <Link
                         href={content()}
-                        className="inline-flex items-center gap-2 hover:underline"
+                        className="inline-flex min-h-8 items-center gap-1.5 hover:underline"
                     >
                         <CalendarDays className="size-4" aria-hidden />
                         Buka kalender
                     </Link>
                 )}
                 <Link
-                    href={tasks({ query: agendaParams(agenda) })}
-                    className="inline-flex items-center gap-1 hover:underline"
+                    href={tasks({
+                        query: { view: 'daftar', ...agendaParams(agenda) },
+                    })}
+                    className="ml-auto inline-flex min-h-8 items-center gap-1 hover:underline"
                 >
                     Lihat semua tugas
                     <ArrowUpRight className="size-4" aria-hidden />
                 </Link>
             </footer>
-            {edit !== undefined && (
-                <TaskEditor
-                    item={edit}
-                    agenda={agenda}
-                    onCreated={showNewTask}
-                    onClose={() => setEdit(undefined)}
-                />
-            )}
         </section>
     );
 }
@@ -143,10 +138,12 @@ export function AgendaScope({
     scope,
     go,
     order = ['team', 'mine'],
+    compact = false,
 }: {
     scope: Agenda['scope'];
     go: AgendaChange;
     order?: Agenda['scope'][];
+    compact?: boolean;
 }) {
     return (
         <div className="flex items-center gap-1 rounded-md bg-neutral-soft p-1">
@@ -161,13 +158,21 @@ export function AgendaScope({
                         onClick={() => go({ scope: key })}
                         className={cn(
                             'inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1.5 text-xs font-bold transition-colors',
+                            compact && 'px-2 @min-[23rem]:px-2.5',
                             key === scope
-                                ? 'bg-card text-primary-deep shadow-lift'
+                                ? compact
+                                    ? 'bg-primary text-primary-foreground shadow-lift'
+                                    : 'bg-card text-primary-deep shadow-lift'
                                 : 'text-muted-foreground hover:text-foreground',
                         )}
                     >
                         <Icon
-                            className="hidden size-3.5 @min-[21rem]:block"
+                            className={cn(
+                                'hidden size-3.5',
+                                compact
+                                    ? '@min-[23rem]:block'
+                                    : '@min-[21rem]:block',
+                            )}
                             aria-hidden
                         />
                         {key === 'mine' ? 'Tugas saya' : 'Tim'}
@@ -196,7 +201,7 @@ export function KindFilter({
             onChange={(value) => go({ kind: value as Agenda['kind'] })}
             className={
                 compact
-                    ? 'w-auto bg-transparent px-2.5 py-1.5 text-xs shadow-none'
+                    ? 'w-auto gap-1.5 bg-transparent px-2 py-1.5 text-xs shadow-none'
                     : 'h-10 min-w-0 gap-1 px-2.5 text-xs @min-[30rem]:text-[0.8438rem]'
             }
             options={[
@@ -219,12 +224,23 @@ export function KindFilter({
     );
 }
 
-export function AgendaTabs({ agenda, go }: AgendaControl) {
+export function AgendaTabs({
+    agenda,
+    go,
+    compact = false,
+}: AgendaControl & { compact?: boolean }) {
     const { tab, kind, counts } = agenda;
     const count = counts[kind];
 
     return (
-        <div className="mt-3 grid grid-cols-2 items-center gap-x-1 border-b border-border @min-[19rem]:flex @min-[19rem]:justify-between @min-[32rem]:justify-start @min-[32rem]:gap-6">
+        <div
+            className={cn(
+                'grid grid-cols-2 items-center gap-x-1 border-b border-border @min-[19rem]:flex @min-[19rem]:justify-between',
+                compact
+                    ? 'min-w-0 flex-1 @min-[18rem]:flex @min-[18rem]:justify-between @min-[27rem]:border-0 @min-[31rem]:mr-3 @min-[36rem]:justify-start @min-[36rem]:gap-5'
+                    : 'mt-3 @min-[32rem]:justify-start @min-[32rem]:gap-6',
+            )}
+        >
             {tabs.map((key) => (
                 <button
                     type="button"
@@ -232,7 +248,10 @@ export function AgendaTabs({ agenda, go }: AgendaControl) {
                     onClick={() => go({ tab: key })}
                     aria-pressed={tab === key}
                     className={cn(
-                        'inline-flex items-center justify-center gap-1 border-b-2 py-3 text-xs font-bold transition-colors @min-[25rem]:gap-1.5 @min-[25rem]:text-[0.8438rem]',
+                        'inline-flex items-center justify-center gap-1 border-b-2 py-3 text-xs font-bold transition-colors',
+                        compact
+                            ? '@min-[30rem]:gap-1.5 @min-[30rem]:text-[0.8438rem]'
+                            : '@min-[25rem]:gap-1.5 @min-[25rem]:text-[0.8438rem]',
                         tab === key
                             ? 'border-primary text-primary-deep'
                             : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -257,7 +276,8 @@ export function AgendaList({
     agenda,
     go,
     onEdit,
-}: AgendaControl & { onEdit: (item: AgendaItem) => void }) {
+    compact = false,
+}: AgendaControl & { onEdit: (item: AgendaItem) => void; compact?: boolean }) {
     const { tab, kind, scope, counts, items } = agenda;
     const count = counts[kind];
     const pendingKinds = kindKeys.filter(
@@ -266,38 +286,41 @@ export function AgendaList({
 
     return (
         <>
-            {tab === 'today' && count.today > 0 && (
-                <div className="mb-1 pt-1">
-                    <div
-                        className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground"
-                        data-numeric
-                    >
-                        <span>
-                            {count.finished} dari {count.today} selesai
-                        </span>
-                        <span className="font-semibold text-primary-deep">
-                            {count.finished === count.today
-                                ? 'Semua selesai'
-                                : `${count.today - count.finished} tersisa`}
-                        </span>
-                    </div>
-                    <div
-                        role="progressbar"
-                        aria-label="Tugas hari ini"
-                        aria-valuenow={count.finished}
-                        aria-valuemin={0}
-                        aria-valuemax={count.today}
-                        className="h-1.5 overflow-hidden rounded-full bg-neutral-soft"
-                    >
+            {/* The priority strip already carries today's unfiltered progress. */}
+            {tab === 'today' &&
+                count.today > 0 &&
+                (!compact || kind !== 'all') && (
+                    <div className={cn('mb-1 pt-1', compact && 'mt-2')}>
                         <div
-                            className="h-full rounded-full bg-primary transition-[width]"
-                            style={{
-                                width: `${(count.finished / count.today) * 100}%`,
-                            }}
-                        />
+                            className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground"
+                            data-numeric
+                        >
+                            <span>
+                                {count.finished} dari {count.today} selesai
+                            </span>
+                            <span className="font-semibold text-primary-deep">
+                                {count.finished === count.today
+                                    ? 'Semua selesai'
+                                    : `${count.today - count.finished} tersisa`}
+                            </span>
+                        </div>
+                        <div
+                            role="progressbar"
+                            aria-label="Tugas hari ini"
+                            aria-valuenow={count.finished}
+                            aria-valuemin={0}
+                            aria-valuemax={count.today}
+                            className="h-1.5 overflow-hidden rounded-full bg-neutral-soft"
+                        >
+                            <div
+                                className="h-full rounded-full bg-primary transition-[width]"
+                                style={{
+                                    width: `${(count.finished / count.today) * 100}%`,
+                                }}
+                            />
+                        </div>
                     </div>
-                </div>
-            )}
+                )}
             {items.length > 0 ? (
                 <ul className="divide-y divide-border">
                     {items.map((item) => (
@@ -305,6 +328,7 @@ export function AgendaList({
                             key={`${item.kind}-${item.id}`}
                             item={item}
                             edit={() => onEdit(item)}
+                            compact={compact}
                             tab={tab}
                         />
                     ))}
@@ -388,7 +412,12 @@ export function AgendaList({
                 </div>
             )}
             {agenda.last > 1 && (
-                <div className="mt-2 flex items-center justify-between gap-3">
+                <div
+                    className={cn(
+                        'mt-2 flex items-center justify-between gap-3',
+                        compact && 'mb-2',
+                    )}
+                >
                     <span
                         className="text-xs text-muted-foreground"
                         data-numeric
@@ -410,12 +439,15 @@ function AgendaRow({
     item,
     tab,
     edit,
+    compact,
 }: {
+    compact: boolean;
     item: AgendaItem;
     tab: AgendaTab;
     edit: () => void;
 }) {
     const [saving, setSaving] = useState(false);
+    const [recording, setRecording] = useState(false);
     const Icon = icons[item.kind];
     const late = tab === 'late';
     const href =
@@ -425,6 +457,12 @@ function AgendaRow({
               ? leadShow(item.leadId)
               : null;
     const toggle = () => {
+        if (item.leadId && !item.done) {
+            setRecording(true);
+
+            return;
+        }
+
         const url = item.leadId
             ? updateFollowUp.url([item.leadId, item.id])
             : updateTask.url(item.id);
@@ -440,16 +478,29 @@ function AgendaRow({
     };
     const label =
         item.kind === 'followup' ? `Hubungi ${item.title}` : item.title;
+    const note = item.note && (
+        <span
+            className={cn(
+                'mt-0.5 line-clamp-1 text-xs text-muted-foreground',
+                compact && 'mt-1 text-secondary-foreground',
+            )}
+            title={item.note}
+        >
+            {item.note}
+        </span>
+    );
     const text = (
         <>
             <span
                 className={cn(
                     'line-clamp-2 text-[0.8438rem] font-bold wrap-anywhere',
+                    compact && 'text-sm font-extrabold tracking-[-0.01em]',
                     item.done && 'text-muted-foreground line-through',
                 )}
             >
                 {label}
             </span>
+            {compact && note}
             <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs wrap-anywhere text-muted-foreground">
                 {item.kind === 'content' ? (
                     <ChannelMarks channels={item.channels} max={2} />
@@ -461,21 +512,49 @@ function AgendaRow({
                     )
                 )}
                 {item.detail || kinds[item.kind]}
-                {item.inProgress &&
+                {item.outcome && ' · ' + item.outcome}
+                {!compact &&
+                    item.inProgress &&
                     item.kind !== 'content' &&
-                    ' · Dikerjakan'}{' '}
-                · {item.owner || 'Belum ditugaskan'}
+                    ' · Dikerjakan'}
+                {compact ? (
+                    <span aria-hidden className="mx-0.5 h-3 w-px bg-input" />
+                ) : (
+                    ' · '
+                )}
+                {item.owner || 'Belum ditugaskan'}
+                {compact && item.inProgress && item.kind !== 'content' && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-info-soft px-2 py-0.5 text-[0.6875rem] font-bold text-info">
+                        <span
+                            aria-hidden
+                            className="size-1.5 rounded-full bg-info"
+                        />
+                        Dikerjakan
+                    </span>
+                )}
             </span>
-            {item.note && (
-                <span className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                    {item.note}
-                </span>
-            )}
+            {!compact && note}
         </>
     );
 
     return (
-        <li className="flex items-center gap-2.5 py-3">
+        <li
+            className={cn(
+                'flex items-center gap-2.5 py-3',
+                compact &&
+                    'relative gap-3 py-3.5 transition-colors after:absolute after:top-[calc(50%+1rem)] after:bottom-[calc(-50%+1rem)] after:left-2.5 after:border-l after:border-dashed after:border-input last:after:hidden hover:bg-neutral-soft/60',
+            )}
+        >
+            {recording && item.leadId && (
+                <FollowUpResultDialog
+                    leadId={item.leadId}
+                    id={item.id}
+                    company={item.title}
+                    via={item.detail ?? ''}
+                    at={item.due}
+                    onClose={() => setRecording(false)}
+                />
+            )}
             {item.editable ||
             (item.kind === 'followup' && item.destinations.length > 0) ? (
                 <Checkbox
@@ -483,7 +562,14 @@ function AgendaRow({
                     disabled={saving}
                     onCheckedChange={toggle}
                     aria-label={`${item.done ? 'Buka lagi' : 'Selesaikan'} ${label}`}
-                    className="size-5 rounded-full border-muted-foreground"
+                    className={cn(
+                        'size-5 rounded-full border-muted-foreground',
+                        compact &&
+                            'relative z-10 bg-card before:absolute before:-inset-1.5 before:rounded-full hover:border-primary',
+                        compact &&
+                            item.inProgress &&
+                            'border-primary bg-primary-soft',
+                    )}
                 />
             ) : (
                 <span

@@ -31,17 +31,17 @@ export function PipelineList({
     return (
         <>
             {/* Without this row the mobile column reads as a bare red numeral. */}
-            <p className="mb-1 flex items-center gap-2.5 text-[0.6875rem] font-bold tracking-[0.08em] text-muted-foreground uppercase sm:gap-3">
+            <p className="mb-1 flex items-center gap-2.5 border-b border-border pb-2 text-[0.6875rem] font-bold tracking-[0.08em] text-muted-foreground uppercase @min-[27rem]:gap-3">
                 <span className="w-[4.75rem] shrink-0">Tahap</span>
                 <span className="min-w-0 flex-1" />
                 <span className="w-9 shrink-0 text-right">Total</span>
-                <span className="w-12 shrink-0 text-right sm:w-[7.5rem]">
+                <span className="w-12 shrink-0 text-right @min-[27rem]:w-[6.75rem]">
                     Mandek
                 </span>
             </p>
 
             <ul className="flex flex-col">
-                {stages.map((stage, index) => {
+                {stages.map((stage) => {
                     const share = (stage.count / widest) * 100;
                     const stalledShare = stage.count
                         ? (stage.stalled / stage.count) * 100
@@ -62,24 +62,38 @@ export function PipelineList({
                                           })
                                 }
                                 prefetch
-                                className="group/stage -mx-2 flex items-center gap-2.5 rounded-md px-2 py-1 text-[0.8438rem] transition-colors hover:bg-neutral-soft sm:gap-3"
+                                className="group/stage -mx-2 flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[0.8438rem] transition-colors hover:bg-neutral-soft @min-[27rem]:gap-3"
                             >
                                 <span className="w-[4.75rem] shrink-0 font-bold text-secondary-foreground transition-colors group-hover/stage:text-primary-deep">
                                     {stage.label}
                                 </span>
 
-                                <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-neutral-soft">
+                                <span
+                                    className="h-3 min-w-0 flex-1 overflow-hidden rounded bg-neutral-soft @min-[27rem]:h-3.5"
+                                    aria-hidden
+                                >
+                                    {/* Leave room for both colors in a small, nonempty stage. */}
                                     <span
-                                        className="animate-draw-across flex h-full overflow-hidden rounded-full"
+                                        className={cn(
+                                            'flex h-full overflow-hidden rounded motion-safe:transition-[width]',
+                                            stage.count > 0 &&
+                                                'min-w-[max(3%,6px)]',
+                                        )}
                                         style={{
                                             width: `${share}%`,
-                                            animationDelay: `${360 + index * 70}ms`,
                                         }}
                                     >
-                                        <span className="h-full flex-1 bg-primary transition-colors group-hover/stage:bg-primary-bright" />
+                                        <span
+                                            className={cn(
+                                                'relative h-full min-w-0 flex-1 transition-colors group-hover/stage:bg-primary-bright after:absolute after:inset-y-0 after:right-0 after:w-1 after:max-w-full after:bg-primary',
+                                                stage.count === widest
+                                                    ? 'bg-primary'
+                                                    : 'bg-primary/75',
+                                            )}
+                                        />
                                         {stage.stalled > 0 ? (
                                             <span
-                                                className="h-full shrink-0 bg-destructive"
+                                                className="h-full max-w-[calc(100%-2px)] min-w-0.5 shrink-0 bg-destructive"
                                                 style={{
                                                     width: `${stalledShare}%`,
                                                 }}
@@ -89,7 +103,7 @@ export function PipelineList({
                                 </span>
 
                                 <span
-                                    className="w-9 shrink-0 text-right font-extrabold"
+                                    className="w-9 shrink-0 text-right text-sm font-extrabold"
                                     data-numeric
                                 >
                                     {stage.count}
@@ -98,18 +112,21 @@ export function PipelineList({
                                 <span
                                     className={cn(
                                         'shrink-0 text-right text-xs',
-                                        'w-12 sm:w-[7.5rem]',
+                                        'w-12 @min-[27rem]:w-[6.75rem]',
                                         stage.stalled > 0
                                             ? 'text-destructive'
                                             : 'text-muted-foreground',
                                     )}
                                 >
-                                    <span className="sm:hidden" data-numeric>
+                                    <span
+                                        className="@min-[27rem]:hidden"
+                                        data-numeric
+                                    >
                                         {stage.stalled > 0
                                             ? stage.stalled
                                             : '—'}
                                     </span>
-                                    <span className="hidden sm:inline">
+                                    <span className="hidden @min-[27rem]:inline">
                                         {stage.stalled > 0 ? (
                                             <>
                                                 <span
@@ -135,49 +152,30 @@ export function PipelineList({
                 })}
             </ul>
 
-            {/* What left the pipeline, read beside it: the stage a lead dies at
-                is the only thing that says which part of the work is failing. */}
-            <p className="mt-3 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
-                {closed.value === 0 ? (
-                    'Belum ada lead yang ditutup bulan ini.'
-                ) : (
+            <div className="-mx-4 mt-1 flex min-h-12 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border bg-neutral-soft/55 px-4 py-2.5 text-xs text-muted-foreground">
+                {closed.value ? (
                     <>
                         <Link
                             href={leadArchive({
                                 query: { periode: 'bulan-ini' },
                             })}
-                            className="font-bold text-foreground underline decoration-transparent underline-offset-4 transition-colors hover:text-primary-deep hover:decoration-current"
+                            className="font-bold text-primary-deep hover:underline"
                         >
-                            <span data-numeric>{closed.value}</span> lead tidak
-                            lanjut
-                        </Link>{' '}
-                        bulan ini
-                        {closed.worstStage ? (
-                            <>
-                                , paling banyak berhenti di{' '}
-                                <span className="font-semibold text-secondary-foreground">
-                                    {closed.worstStage}
-                                </span>{' '}
-                                (
-                                <span data-numeric>
-                                    {closed.worstStageCount}
-                                </span>
-                                )
-                            </>
-                        ) : null}
-                        {closed.topReason ? (
-                            <>
-                                {' '}
-                                · terbanyak karena{' '}
-                                <span className="font-semibold text-secondary-foreground">
-                                    {closed.topReason.toLowerCase()}
-                                </span>
-                            </>
-                        ) : null}
-                        .
+                            <span data-numeric>{closed.value}</span> tidak
+                            lanjut bulan ini
+                        </Link>
+                        {closed.worstStage && (
+                            <span>
+                                · Terbanyak di {closed.worstStage} (
+                                {closed.worstStageCount})
+                            </span>
+                        )}
+                        {closed.topReason && <span>· {closed.topReason}</span>}
                     </>
+                ) : (
+                    'Belum ada lead yang ditutup bulan ini.'
                 )}
-            </p>
+            </div>
         </>
     );
 }

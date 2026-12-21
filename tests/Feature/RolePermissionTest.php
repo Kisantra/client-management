@@ -152,5 +152,8 @@ it('hides the content picker, workload and news when content is blocked', functi
     $this->get(route('leads.create'))->assertInertia(fn ($page) => $page->where('contents', []));
     $this->get(route('team'))->assertInertia(fn ($page) => $page->where('totals.active', 0));
     $this->get(route('dashboard'))->assertInertia(fn ($page) => $page->where('load', [])->where('hotNews', null)->missing('summary.published')->where('counts.content', 0));
-    $this->post(route('notifications.read-all'))->assertForbidden();
+    // The bell still covers leads. Content receipts remain restricted.
+    $this->getJson(route('notifications.feed'))->assertOk()->assertJsonCount(0, 'items');
+    $piece = Content::create(['title' => 'Internal', 'channels' => ['web'], 'status' => 'draft', 'scheduled_for' => today(), 'type' => 'videos', 'status_changed_at' => today()]);
+    $this->post(route('notifications.read-comments', $piece))->assertForbidden();
 });

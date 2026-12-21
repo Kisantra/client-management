@@ -1,13 +1,20 @@
 import { Link } from '@inertiajs/react';
-import { ArrowRight, ArrowUpRight, ChevronRight } from 'lucide-react';
-import type { ReactNode } from 'react';
+import {
+    ArchiveRestore,
+    ArrowRight,
+    ArrowUpRight,
+    CalendarOff,
+    ChevronRight,
+    CirclePause,
+} from 'lucide-react';
+import type { ComponentProps, ReactNode } from 'react';
 import type { FollowUpQueue } from '@/components/dashboard/follow-ups';
 import { Panel } from '@/components/dashboard/panel';
 import type { Agenda } from '@/data/agenda';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { leads, tasks } from '@/routes';
-import { show as leadShow } from '@/routes/leads';
+import { archive, show as leadShow } from '@/routes/leads';
 
 export type StalledSummary = {
     value: number;
@@ -31,92 +38,36 @@ export function Priorities({
     agenda,
     followUps,
     stalled,
+    activeLeads,
 }: {
     agenda: Agenda;
     followUps: FollowUpQueue;
     stalled?: StalledSummary;
+    activeLeads: number;
 }) {
     const can = usePermissions();
-    const { today, finished } = agenda.counts.all;
-    const mine = agenda.scope === 'mine';
     const showTasks = can('tasks', 'view');
-    const due = stalled ? followUps.today + followUps.overdue : 0;
-    const overdue = followUps.overdue > 0 && (
-        <span className="font-semibold text-destructive">
-            {followUps.overdue} terlambat
-        </span>
-    );
 
     return (
         <section
             aria-label="Prioritas hari ini"
-            className="grid auto-cols-fr grid-flow-col overflow-hidden rounded-xl border border-border bg-card shadow-lift"
-        >
-            {showTasks && (
-                <Priority
-                    primary
-                    label={mine ? 'Tugas saya hari ini' : 'Tugas hari ini'}
-                    value={today}
-                    compact={
-                        today > 0 ? `${today - finished} tersisa` : undefined
-                    }
-                    note={
-                        today
-                            ? `${finished} selesai · ${today - finished} tersisa`
-                            : 'Belum ada jadwal'
-                    }
-                    href={tasks({
-                        query: {
-                            view: 'daftar',
-                            scope: mine ? 'mine' : undefined,
-                        },
-                    })}
-                />
+            className={cn(
+                'grid min-w-0 gap-2.5 @min-[40rem]/dashboard:gap-3.5',
+                stalled &&
+                    showTasks &&
+                    'grid-cols-2 @min-[45rem]/dashboard:grid-cols-[1fr_1fr_1.24fr]',
+                stalled && !showTasks && '@min-[34rem]/dashboard:grid-cols-2',
             )}
+        >
+            {showTasks && <TodayProgress agenda={agenda} />}
             {stalled && (
                 <>
-                    <Priority
-                        label="Follow-up tim"
-                        value={due}
-                        compact={overdue || (due ? 'Hari ini' : undefined)}
-                        note={
-                            due ? (
-                                <>
-                                    {overdue && <>{overdue} · </>}
-                                    {followUps.today} hari ini
-                                </>
-                            ) : (
-                                'Tidak ada yang jatuh tempo'
-                            )
-                        }
-                        href={
-                            due
-                                ? '#follow-up'
-                                : showTasks
-                                  ? tasks({
-                                        query: {
-                                            view: 'daftar',
-                                            kind: 'followup',
-                                            agenda: 'upcoming',
-                                        },
-                                    })
-                                  : undefined
-                        }
-                    />
-                    <Priority
-                        label="Lead mandek"
-                        value={stalled.value}
-                        compact={
-                            stalled.items[0] &&
-                            `Hingga ${stalled.items[0].daysInStage} hari`
-                        }
-                        note={
-                            stalled.worstStage
-                                ? `Terbanyak di ${stalled.worstStage}`
-                                : 'Tidak ada yang mandek'
-                        }
-                        href={stalledLeads()}
-                        divider
+                    <TeamDeadlines queue={followUps} showTasks={showTasks} />
+                    <LeadActions
+                        stalled={stalled}
+                        activeLeads={activeLeads}
+                        queue={followUps}
+                        showTasks={showTasks}
                     />
                 </>
             )}
@@ -124,86 +75,317 @@ export function Priorities({
     );
 }
 
-function Priority({
-    label,
-    value,
-    note,
-    href,
-    primary,
-    compact,
-    divider,
-}: {
-    label: string;
-    value: number;
-    note: ReactNode;
-    href?: ReturnType<typeof tasks> | '#follow-up';
-    primary?: boolean;
-    compact?: ReactNode;
-    divider?: boolean;
-}) {
-    const style = cn(
-        href && 'group',
-        'flex min-w-0 flex-col items-start gap-1 px-2.5 py-3 @min-[26rem]:px-4 @min-[42rem]:flex-row @min-[42rem]:items-center @min-[42rem]:gap-3 @min-[42rem]:py-5 @min-[56rem]:gap-4 @min-[56rem]:px-6',
-        primary
-            ? 'bg-[linear-gradient(135deg,var(--primary),var(--primary-deep))] text-primary-foreground'
-            : href && 'hover:bg-neutral-soft',
-        divider && 'border-l border-border',
-    );
-    const details = (
-        <>
-            <span
-                data-numeric
-                className="text-2xl font-extrabold tracking-tight @min-[42rem]:text-3xl @min-[56rem]:text-4xl"
-            >
-                {value.toLocaleString('id-ID')}
-            </span>
-            <span className="min-w-0">
-                <span className="block text-xs font-extrabold group-hover:underline @min-[36rem]:text-sm">
-                    {label}
-                </span>
-                <span
-                    className={cn(
-                        'mt-1 block text-xs',
-                        !compact && 'hidden @min-[36rem]:block',
-                        primary
-                            ? 'text-primary-foreground/90'
-                            : 'text-muted-foreground',
-                    )}
-                >
-                    <span className="hidden @min-[36rem]:inline">{note}</span>
-                    {compact && (
-                        <span className="text-[0.6875rem] @min-[36rem]:hidden">
-                            {compact}
+function TodayProgress({ agenda }: { agenda: Agenda }) {
+    const { today, finished } = agenda.counts.all;
+    const mine = agenda.scope === 'mine';
+    const percent = today ? (finished / today) * 100 : 0;
+
+    return (
+        <Link
+            href={tasks({
+                query: { view: 'daftar', scope: mine ? 'mine' : undefined },
+            })}
+            className="group @container/task flex items-center rounded-xl bg-[linear-gradient(120deg,var(--brand-start),var(--brand-end))] text-white shadow-lift transition-shadow [--brand-end:var(--primary-deep)] [--brand-start:var(--color-brand-tile)] hover:shadow-lift-lg dark:[--brand-end:var(--ink-panel)]"
+        >
+            <span className="flex w-full items-center justify-between gap-2 p-3 @min-[14rem]/task:p-4 @min-[20rem]/task:px-5">
+                <span className="min-w-0">
+                    <span className="flex items-center gap-1.5 text-xs font-bold group-hover:underline @min-[14rem]/task:text-sm">
+                        <span>
+                            {mine ? 'Tugas saya' : 'Tugas tim'}{' '}
+                            <span className="sr-only @min-[14rem]/task:not-sr-only">
+                                hari ini
+                            </span>
                         </span>
-                    )}
+                        <ArrowUpRight
+                            className="hidden size-3.5 shrink-0 opacity-90 @min-[10rem]/task:block"
+                            aria-hidden
+                        />
+                    </span>
+                    <span
+                        className="mt-1 block text-3xl leading-tight font-extrabold tracking-tight @min-[14rem]/task:text-4xl"
+                        data-numeric
+                    >
+                        {today.toLocaleString('id-ID')}
+                    </span>
+                    <span
+                        className="mt-1 block text-xs font-medium text-white/95"
+                        data-numeric
+                    >
+                        {today ? (
+                            <>
+                                <span className="hidden @min-[14rem]/task:inline">
+                                    {finished} selesai ·{' '}
+                                </span>
+                                {today - finished} tersisa
+                            </>
+                        ) : (
+                            'Belum ada jadwal'
+                        )}
+                    </span>
                 </span>
+                {today > 0 && (
+                    <span
+                        className="relative grid size-11 shrink-0 place-items-center @min-[13rem]/task:size-16 @min-[18rem]/task:size-20"
+                        role="img"
+                        aria-label={`${finished} dari ${today} tugas selesai`}
+                    >
+                        <svg
+                            className="absolute inset-0 size-full -rotate-90"
+                            viewBox="0 0 80 80"
+                            fill="none"
+                            stroke="currentColor"
+                            aria-hidden
+                        >
+                            <circle
+                                cx="40"
+                                cy="40"
+                                r="33"
+                                pathLength="100"
+                                strokeWidth="10"
+                                strokeDasharray="1.6 .9"
+                                opacity=".26"
+                            />
+                            <circle
+                                cx="40"
+                                cy="40"
+                                r="33"
+                                pathLength="100"
+                                strokeWidth="10"
+                                strokeDasharray={`${percent} 100`}
+                                className="motion-safe:transition-[stroke-dasharray]"
+                            />
+                        </svg>
+                        <span
+                            className="text-[0.6875rem] font-extrabold @min-[13rem]/task:text-sm @min-[18rem]/task:text-base"
+                            data-numeric
+                            aria-hidden
+                        >
+                            {Math.floor(percent)}%
+                        </span>
+                    </span>
+                )}
             </span>
-            {href && (
-                <ArrowUpRight
-                    className={cn(
-                        'ml-auto hidden size-4 shrink-0 @min-[48rem]:block',
-                        !primary && 'text-primary-deep',
-                    )}
-                    aria-hidden
-                />
-            )}
+        </Link>
+    );
+}
+
+function TeamDeadlines({
+    queue,
+    showTasks,
+}: {
+    queue: FollowUpQueue;
+    showTasks: boolean;
+}) {
+    const total = queue.overdue + queue.today;
+    const style =
+        'group @container/queue flex flex-col justify-center rounded-xl border border-border bg-card p-3 shadow-lift transition-shadow @min-[40rem]/dashboard:p-4';
+    const body = (
+        <>
+            <span className="flex items-center justify-between gap-1 text-xs font-bold @min-[12rem]/queue:text-sm">
+                Follow-up tim
+                {(total > 0 || showTasks) && (
+                    <ArrowUpRight
+                        className="size-4 text-muted-foreground group-hover:text-primary-deep"
+                        aria-hidden
+                    />
+                )}
+            </span>
+            <span className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                <span
+                    data-numeric
+                    className="text-3xl leading-tight font-extrabold tracking-tight @min-[12rem]/queue:text-4xl"
+                >
+                    {total.toLocaleString('id-ID')}
+                </span>
+                {total > 0 && (
+                    <span
+                        aria-hidden
+                        className="flex h-2.5 min-w-12 flex-1 gap-0.5 overflow-hidden rounded-sm @min-[12rem]/queue:ml-2 @min-[12rem]/queue:h-3"
+                    >
+                        {queue.overdue > 0 && (
+                            <span
+                                className="bg-destructive"
+                                style={{ flex: queue.overdue }}
+                            />
+                        )}
+                        {queue.today > 0 && (
+                            <span
+                                className="bg-primary"
+                                style={{ flex: queue.today }}
+                            />
+                        )}
+                    </span>
+                )}
+            </span>
+            <span
+                className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs font-semibold text-muted-foreground"
+                data-numeric
+            >
+                {total === 0 && 'Belum ada jadwal hari ini'}
+                {queue.overdue > 0 && (
+                    <span className="inline-flex items-center gap-1.5 text-destructive">
+                        <span
+                            aria-hidden
+                            className="hidden size-2 rounded-sm bg-destructive @min-[12rem]/queue:block"
+                        />
+                        <span>
+                            {queue.overdue}{' '}
+                            <span className="hidden @min-[8.75rem]/queue:inline">
+                                terlambat
+                            </span>
+                            <span className="@min-[8.75rem]/queue:hidden">
+                                telat
+                            </span>
+                        </span>
+                    </span>
+                )}
+                {queue.today > 0 && (
+                    <span className="inline-flex items-center gap-1.5 text-primary-deep">
+                        <span
+                            aria-hidden
+                            className="hidden size-2 rounded-sm bg-primary @min-[12rem]/queue:block"
+                        />
+                        {queue.today} hari ini
+                    </span>
+                )}
+            </span>
         </>
     );
 
-    if (href === '#follow-up') {
+    if (total > 0) {
         return (
-            <a className={style} href={href}>
-                {details}
+            <a className={cn(style, 'hover:shadow-lift-lg')} href="#follow-up">
+                {body}
             </a>
         );
     }
 
-    return href ? (
-        <Link className={style} href={href}>
-            {details}
+    return showTasks ? (
+        <Link
+            className={cn(style, 'hover:shadow-lift-lg')}
+            href={tasks({
+                query: { view: 'daftar', kind: 'followup', agenda: 'upcoming' },
+            })}
+        >
+            {body}
         </Link>
     ) : (
-        <div className={style}>{details}</div>
+        <div className={style}>{body}</div>
+    );
+}
+
+function LeadActions({
+    stalled,
+    activeLeads,
+    queue,
+    showTasks,
+}: {
+    stalled: StalledSummary;
+    activeLeads: number;
+    queue: FollowUpQueue;
+    showTasks: boolean;
+}) {
+    const hasActions = queue.unscheduled > 0 || queue.revisits > 0;
+
+    return (
+        <div
+            className={cn(
+                '@container/leads flex min-w-0 rounded-xl border border-border bg-card shadow-lift',
+                showTasks && 'col-span-2 @min-[45rem]/dashboard:col-span-1',
+            )}
+        >
+            <Link
+                href={stalledLeads()}
+                className="group flex min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-xl px-3 py-2 hover:bg-neutral-soft/60 @min-[21rem]/leads:px-4 @min-[45rem]/dashboard:gap-1 @min-[45rem]/dashboard:py-4"
+            >
+                <span className="flex items-center gap-1.5 text-xs font-bold group-hover:text-primary-deep @min-[21rem]/leads:text-sm">
+                    Lead mandek
+                    <ArrowUpRight
+                        className="hidden size-3.5 shrink-0 text-muted-foreground @min-[21rem]/leads:block"
+                        aria-hidden
+                    />
+                </span>
+                <span
+                    className="text-2xl leading-tight font-extrabold tracking-tight @min-[45rem]/dashboard:text-4xl"
+                    data-numeric
+                >
+                    {stalled.value.toLocaleString('id-ID')}
+                </span>
+                <span className="text-xs text-muted-foreground" data-numeric>
+                    {stalled.worstStage
+                        ? `Terbanyak di ${stalled.worstStage}`
+                        : `Dari ${activeLeads} lead aktif`}
+                </span>
+            </Link>
+            {hasActions && (
+                <div className="my-1 flex w-[54%] min-w-0 flex-col justify-center divide-y divide-border border-l border-border px-2 @min-[21rem]/leads:px-3 @min-[45rem]/dashboard:my-3">
+                    {queue.unscheduled > 0 && (
+                        <ActionLink
+                            value={queue.unscheduled}
+                            label="Tanpa jadwal"
+                            detail="Lead aktif tanpa jadwal follow-up"
+                            href={leads({
+                                query: {
+                                    status: 'tanpa-follow-up',
+                                    periode: 'semua',
+                                    pj: 'semua',
+                                },
+                            })}
+                        >
+                            <CalendarOff aria-hidden className="size-4" />
+                        </ActionLink>
+                    )}
+                    {queue.revisits > 0 && (
+                        <ActionLink
+                            value={queue.revisits}
+                            label="Hubungi lagi"
+                            detail="Lead arsip yang perlu dihubungi kembali"
+                            href={archive({
+                                query: { kembali: 'jatuh-tempo' },
+                            })}
+                        >
+                            <ArchiveRestore aria-hidden className="size-4" />
+                        </ActionLink>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function ActionLink({
+    value,
+    label,
+    detail,
+    href,
+    children,
+}: {
+    value: number;
+    label: string;
+    detail: string;
+    href: ComponentProps<typeof Link>['href'];
+    children: ReactNode;
+}) {
+    return (
+        <Link
+            href={href}
+            aria-label={`${value} ${detail}`}
+            title={detail}
+            className="group flex min-h-10 flex-1 items-center gap-1.5 py-1 text-xs font-bold text-primary-deep hover:underline @min-[23rem]/leads:gap-2 @min-[23rem]/leads:text-[0.8438rem]"
+        >
+            <span className="hidden @min-[20rem]/leads:block">{children}</span>
+            {label}
+            <span
+                className="ml-auto min-w-6 rounded-md bg-primary-soft px-1.5 py-0.5 text-center font-extrabold"
+                data-numeric
+            >
+                {value.toLocaleString('id-ID')}
+            </span>
+            <ChevronRight
+                className="hidden size-3.5 shrink-0 text-muted-foreground @min-[24rem]/leads:block"
+                aria-hidden
+            />
+        </Link>
     );
 }
 
@@ -211,6 +393,7 @@ export function StalledLeads({ stalled }: { stalled: StalledSummary }) {
     return (
         <Panel
             title="Lead mandek"
+            icon={CirclePause}
             className="p-4 sm:p-5"
             action={
                 <Link

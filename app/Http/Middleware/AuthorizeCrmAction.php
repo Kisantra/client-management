@@ -33,10 +33,14 @@ class AuthorizeCrmAction
             return true;
         }
 
+        if ($request->routeIs('notifications.*')) {
+            return RolePermissions::visible('content')
+                || (! $request->routeIs('notifications.read-comments') && RolePermissions::visible('leads'));
+        }
+
         $prefix = explode('.', $request->route()->getName())[0];
         $module = match ($prefix) {
             'clients' => 'leads',
-            'notifications' => 'content',
             'report' => 'reports',
             default => $prefix,
         };
@@ -44,8 +48,7 @@ class AuthorizeCrmAction
             return false;
         }
 
-        // These endpoints only read notifications or prepare a requested video for playback.
-        if ($request->routeIs('notifications.*', 'performance.video')) {
+        if ($request->routeIs('performance.video')) {
             return true;
         }
         if ($request->routeIs('report.performance*') && ! RolePermissions::visible('performance')) {

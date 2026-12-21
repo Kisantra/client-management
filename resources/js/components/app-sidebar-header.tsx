@@ -59,7 +59,9 @@ export function AppSidebarHeader({
                     </button>
 
                     <HeaderAction label="Pesan" icon={Mail} />
-                    {can('content', 'view') && <NotificationBell />}
+                    {(can('content', 'view') || can('leads', 'view')) && (
+                        <NotificationBell />
+                    )}
                 </div>
             </header>
 
