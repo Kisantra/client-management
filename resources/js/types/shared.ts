@@ -22,7 +22,6 @@ export type SharedPipeline = {
     stages: PipelineStage[];
     requirements: Record<string, StageRequirement | undefined>;
     channels: Record<string, string>;
-    followUpVia: string[];
     services: string[];
     /** Why a lead stops, keyed by the value stored on the record. */
     closeReasons: Record<string, { label: string; hint: string }>;
@@ -87,6 +86,14 @@ export type SharedProps = {
     auth: Auth;
     sidebarOpen: boolean;
     pipeline: SharedPipeline;
+    followUpPlan: {
+        followUpVia: string[];
+        today: string;
+        outcomes: Record<
+            string,
+            { label: string; days: number | null; action: string }
+        >;
+    };
     contentPlan: SharedContent;
     counts: {
         leads: number;

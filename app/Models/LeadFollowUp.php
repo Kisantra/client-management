@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 /**
  * @property Carbon $scheduled_for
  * @property Carbon|null $started_at
+ * @property Carbon|null $completed_at
  */
 class LeadFollowUp extends Model
 {
@@ -23,6 +24,7 @@ class LeadFollowUp extends Model
             'scheduled_for' => 'date',
             'done' => 'boolean',
             'started_at' => 'datetime',
+            'completed_at' => 'datetime',
         ];
     }
 
@@ -30,6 +32,11 @@ class LeadFollowUp extends Model
     public function lead(): BelongsTo
     {
         return $this->belongsTo(Lead::class);
+    }
+
+    public function outcomeLabel(): ?string
+    {
+        return $this->outcome ? config('followups.outcomes.'.$this->outcome.'.label', $this->outcome) : null;
     }
 
     public function activityType(): string

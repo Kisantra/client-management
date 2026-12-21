@@ -3,220 +3,196 @@ import { cn } from '@/lib/utils';
 
 export type LeadMonth = { month: string; value: number };
 
+/** Every column is a full-height target, including months with no leads. */
 export function LeadChart({ months }: { months: LeadMonth[] }) {
-    const monthlyLeads = months;
-    const peak = Math.max(...monthlyLeads.map((m) => m.value), 1);
-    const average = Math.round(
-        monthlyLeads.reduce((sum, m) => sum + m.value, 0) /
-            Math.max(monthlyLeads.length, 1),
-    );
-
-    // Keep whole leads on the axis even when only a few came in.
-    const unit = 10 ** Math.max(0, Math.floor(Math.log10(peak / 4)));
-    const step =
-        [1, 2, 5, 10].map((n) => n * unit).find((n) => n * 4 >= peak) ??
-        unit * 10;
-    const ceiling = Math.ceil(peak / step) * step;
-    const gridlines = Array.from(
-        { length: ceiling / step + 1 },
-        (_, i) => ceiling - i * step,
-    );
-
-    const lastIndex = monthlyLeads.length - 1;
-
-    /** null means "no month pinned", which reads as the latest month. */
     const [pinned, setPinned] = useState<number | null>(null);
-    const activeIndex = pinned ?? lastIndex;
-    const active = monthlyLeads[activeIndex];
-    const before = monthlyLeads[activeIndex - 1];
+    const [preview, setPreview] = useState<number | null>(null);
+    const latest = months.length - 1;
+    const index = preview ?? pinned ?? latest;
+    const active = months[index];
+    const before = months[index - 1];
+    const peak = Math.max(...months.map((item) => item.value), 1);
+    const average =
+        months.reduce((sum, item) => sum + item.value, 0) / months.length;
+    const unit = 10 ** Math.max(0, Math.floor(Math.log10(peak / 2)));
+    const step =
+        [1, 2, 5, 10].map((n) => n * unit).find((n) => n * 2 >= peak) ?? peak;
+    const ceiling = Math.ceil(peak / step) * step;
     const delta =
-        before && before.value > 0
+        before && before.value >= 5
             ? Math.round(((active.value - before.value) / before.value) * 100)
             : null;
-    const gap = active.value - average;
+    const number = (value: number) =>
+        value.toLocaleString('id-ID', { maximumFractionDigits: 1 });
 
     return (
-        <figure className="m-0">
-            <figcaption className="mb-5 flex min-h-9 flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                <span className="text-sm font-extrabold text-foreground">
-                    {active.month}
+        <figure
+            aria-label="Tren lead 12 bulan"
+            className="mt-3 border-t border-border pt-3 @min-[59rem]:mt-0 @min-[59rem]:border-t-0 @min-[59rem]:border-l @min-[59rem]:pt-0 @min-[59rem]:pl-6"
+        >
+            <figcaption className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+                <span className="text-[0.8438rem] font-bold text-secondary-foreground">
+                    Tren lead 12 bulan
                 </span>
                 <span
-                    className="text-sm font-extrabold text-foreground"
+                    className="inline-flex items-center gap-1.5 text-muted-foreground"
                     data-numeric
                 >
-                    {active.value} lead
-                </span>
-                {delta === null ? null : (
                     <span
-                        className={cn(
-                            'rounded-full px-2 py-0.5 text-[0.6875rem] font-extrabold',
-                            delta >= 0
-                                ? 'bg-primary-soft text-primary-deep'
-                                : 'bg-destructive-soft text-destructive',
-                        )}
-                        data-numeric
-                    >
-                        {delta >= 0 ? '+' : ''}
-                        {delta}% dari {before.month}
+                        className="w-4 border-t border-dashed border-primary"
+                        aria-hidden
+                    />
+                    Rata-rata {number(average)} / bulan
+                </span>
+            </figcaption>
+            <div
+                className="mt-1 flex min-h-6 flex-wrap items-center gap-x-2 text-xs text-muted-foreground"
+                data-numeric
+            >
+                <span className="font-bold text-primary-deep">
+                    {active.month} · {number(active.value)} lead
+                </span>
+                {before && (
+                    <span>
+                        {delta === null
+                            ? `${number(before.value)} pada ${before.month}`
+                            : `${delta > 0 ? '+' : ''}${delta}% dari ${before.month}`}
                     </span>
                 )}
-                <span>
-                    {gap === 0
-                        ? 'sama dengan'
-                        : gap > 0
-                          ? 'di atas'
-                          : 'di bawah'}{' '}
-                    rata-rata{' '}
-                    <span className="font-bold text-foreground" data-numeric>
-                        {average}
-                    </span>{' '}
-                    {gap !== 0 && (
-                        <span data-numeric>
-                            ({gap > 0 ? '+' : ''}
-                            {gap})
-                        </span>
-                    )}
-                </span>
-                {pinned === null ? null : (
+                {pinned !== null && (
                     <button
                         type="button"
-                        onClick={() => setPinned(null)}
-                        className="rounded-sm font-bold text-primary underline decoration-primary/40 hover:decoration-primary"
+                        className="ml-auto rounded-sm font-bold text-primary-deep hover:underline"
+                        onClick={() => {
+                            setPinned(null);
+                            setPreview(null);
+                        }}
                     >
-                        kembali ke {monthlyLeads[lastIndex].month}
+                        Bulan ini
                     </button>
                 )}
-            </figcaption>
-
-            <div className="-mx-1 overflow-x-auto px-1 pt-7 pb-1">
-                <div className="min-w-[26rem]">
-                    <div className="flex gap-3">
-                        {/* Without an axis the bars cannot be read without hovering. */}
-                        <div
-                            className="relative h-64 w-6 shrink-0 text-right"
+            </div>
+            <div className="mt-4 mb-6 flex h-24 gap-2 text-[0.6875rem] font-semibold text-muted-foreground">
+                <div
+                    className="flex shrink-0 flex-col justify-between text-right leading-none"
+                    aria-hidden
+                    data-numeric
+                >
+                    <span className="-translate-y-1/2">{number(ceiling)}</span>
+                    {ceiling > step && <span>{number(step)}</span>}
+                    <span className="translate-y-1/2">0</span>
+                </div>
+                <div className="relative flex min-w-0 flex-1 border-y border-border">
+                    {ceiling > step && (
+                        <span
+                            className="absolute inset-x-0 top-1/2 border-t border-border"
                             aria-hidden
+                        />
+                    )}
+                    <span
+                        className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-primary/75"
+                        style={{ bottom: `${(average / ceiling) * 100}%` }}
+                        aria-hidden
+                    />
+                    {months.map((item, i) => (
+                        <button
+                            key={item.month}
+                            type="button"
+                            aria-label={`${item.month}, ${number(item.value)} lead${i === latest ? ', bulan berjalan' : ''}`}
+                            aria-pressed={pinned === i}
+                            onKeyDown={(event) => {
+                                if (
+                                    event.key === 'ArrowLeft' ||
+                                    event.key === 'ArrowRight'
+                                ) {
+                                    event.preventDefault();
+                                    const offset =
+                                        event.key === 'ArrowLeft' ? -1 : 1;
+                                    const bars =
+                                        event.currentTarget.parentElement?.querySelectorAll(
+                                            'button',
+                                        );
+                                    bars?.[i + offset]?.focus();
+                                }
+                            }}
+                            onPointerEnter={(event) => {
+                                if (event.pointerType === 'mouse') {
+                                    setPreview(i);
+                                }
+                            }}
+                            onPointerLeave={() => setPreview(null)}
+                            onFocus={(event) => {
+                                if (
+                                    event.currentTarget.matches(
+                                        ':focus-visible',
+                                    )
+                                ) {
+                                    setPreview(i);
+                                }
+                            }}
+                            onBlur={() => setPreview(null)}
+                            onClick={() => {
+                                setPinned(
+                                    pinned === i || i === latest ? null : i,
+                                );
+                                setPreview(null);
+                            }}
+                            className={cn(
+                                'relative flex min-w-0 flex-1 touch-pan-y items-end justify-center rounded-t-sm transition-colors',
+                                index === i && 'text-primary-deep',
+                            )}
                         >
-                            {gridlines.map((value, index) => (
+                            <span
+                                aria-hidden
+                                className={cn(
+                                    'absolute inset-y-0 w-3/5 max-w-10 rounded-t-md transition-colors',
+                                    index === i
+                                        ? 'bg-primary-soft'
+                                        : 'bg-neutral-soft/70',
+                                )}
+                            />
+                            {item.value > 0 && (
                                 <span
-                                    key={value}
+                                    aria-hidden
                                     className={cn(
-                                        'absolute right-0 text-[0.6875rem] font-semibold text-muted-foreground',
-                                        index === 0 && 'translate-y-0',
-                                        index === gridlines.length - 1 &&
-                                            '-translate-y-full',
-                                        index > 0 &&
-                                            index < gridlines.length - 1 &&
-                                            '-translate-y-1/2',
+                                        'absolute z-20 text-[0.6875rem] font-bold text-secondary-foreground',
+                                        peak > 99 &&
+                                            i !== index &&
+                                            'hidden @min-[32rem]:block',
                                     )}
                                     style={{
-                                        top: `${(1 - value / ceiling) * 100}%`,
+                                        bottom: `${(item.value / ceiling) * 100}%`,
                                     }}
                                     data-numeric
                                 >
-                                    {value}
+                                    {number(item.value)}
                                 </span>
-                            ))}
-                        </div>
-
-                        <div className="relative h-64 min-w-0 flex-1">
-                            {gridlines.map((value) => (
-                                <span
-                                    key={value}
-                                    className="absolute inset-x-0 border-t border-border"
-                                    style={{
-                                        top: `${(1 - value / ceiling) * 100}%`,
-                                    }}
-                                    aria-hidden
-                                />
-                            ))}
-
-                            {/* The average is the counterweight every bar is read against. */}
+                            )}
                             <span
-                                className="absolute inset-x-0 z-10 border-t border-dashed border-primary/50"
-                                style={{
-                                    top: `${(1 - average / ceiling) * 100}%`,
-                                }}
-                                aria-hidden
-                            >
-                                <span className="absolute -top-2.5 left-0 rounded-sm bg-primary-soft px-1.5 py-0.5 text-[0.6875rem] font-bold text-primary-deep">
-                                    rata-rata
-                                </span>
-                            </span>
-
-                            <div className="absolute inset-0 flex items-stretch gap-1.5">
-                                {monthlyLeads.map((month, index) => {
-                                    const isActive = index === activeIndex;
-                                    const beatsAverage = month.value >= average;
-
-                                    return (
-                                        <button
-                                            key={month.month}
-                                            type="button"
-                                            onClick={() =>
-                                                setPinned(
-                                                    index === pinned
-                                                        ? null
-                                                        : index,
-                                                )
-                                            }
-                                            aria-pressed={isActive}
-                                            aria-label={`${month.month}: ${month.value} lead`}
-                                            className={cn(
-                                                'group/bar relative flex flex-1 cursor-pointer items-end rounded-md transition-colors duration-200',
-                                                isActive
-                                                    ? 'bg-primary-soft'
-                                                    : 'hover:bg-neutral-soft',
-                                            )}
-                                        >
-                                            <span
-                                                className={cn(
-                                                    'animate-draw-up block w-full rounded-t-md transition-colors duration-200',
-                                                    isActive
-                                                        ? 'bg-primary'
-                                                        : beatsAverage
-                                                          ? 'bg-chart-2 group-hover/bar:bg-primary-bright'
-                                                          : 'bg-chart-4 group-hover/bar:bg-chart-3',
-                                                )}
-                                                style={{
-                                                    height: `${(month.value / ceiling) * 100}%`,
-                                                    animationDelay: `${index * 45}ms`,
-                                                }}
-                                            />
-
-                                            <span
-                                                className={cn(
-                                                    'pointer-events-none absolute inset-x-0 bottom-full z-10 mx-auto mb-1.5 w-max rounded-md px-2 py-1 text-[0.6875rem] font-extrabold shadow-lift transition-opacity duration-150',
-                                                    isActive
-                                                        ? 'bg-primary text-primary-foreground opacity-100'
-                                                        : 'bg-foreground text-background opacity-0 group-hover/bar:opacity-100',
-                                                )}
-                                                data-numeric
-                                            >
-                                                {month.value}
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="mt-2.5 flex gap-1.5 pl-9">
-                        {monthlyLeads.map((month, index) => (
-                            <span
-                                key={month.month}
                                 className={cn(
-                                    'flex-1 text-center text-[0.6875rem] transition-colors',
-                                    index === activeIndex
-                                        ? 'font-extrabold text-foreground'
-                                        : 'font-semibold text-muted-foreground',
+                                    'z-10 block w-3/5 max-w-10 rounded-t-md transition-colors',
+                                    index === i
+                                        ? 'bg-primary'
+                                        : 'bg-primary/75',
+                                    i === latest &&
+                                        item.value > 0 &&
+                                        'border-t-2 border-dashed border-card/80',
+                                )}
+                                style={{
+                                    height: `${(item.value / ceiling) * 100}%`,
+                                }}
+                            />
+                            <span
+                                className={cn(
+                                    'absolute top-full mt-1.5',
+                                    i % 2 === 0 && 'hidden @min-[24rem]:block',
+                                    i === index && 'font-extrabold',
                                 )}
                             >
-                                {month.month}
+                                {item.month}
                             </span>
-                        ))}
-                    </div>
+                        </button>
+                    ))}
                 </div>
             </div>
         </figure>

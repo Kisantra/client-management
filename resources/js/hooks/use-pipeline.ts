@@ -3,6 +3,10 @@ import { useMemo } from 'react';
 import type { SharedPipeline, StageRequirement } from '@/types/shared';
 import type { SharedProps } from '@/types/shared';
 
+export function useFollowUpPlan() {
+    return usePage<SharedProps>().props.followUpPlan;
+}
+
 export function usePipeline(): SharedPipeline {
     return usePage<SharedProps>().props.pipeline;
 }

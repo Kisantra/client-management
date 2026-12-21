@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Lead;
 use App\Models\LeadStageEvent;
+use App\Support\DayAgenda;
 use App\Support\Pipeline;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -28,17 +29,14 @@ class LeadClosureController extends Controller
         $validated = $request->validate([
             'reason' => ['required', Rule::in(array_keys(Pipeline::closeReasons()))],
             'note' => ['nullable', 'string', 'max:500'],
+            'revisit_on' => ['nullable', 'prohibited_unless:reason,belum_butuh', 'date_format:Y-m-d', 'after:'.DayAgenda::today()->toDateString()],
         ], [
+            'revisit_on.after' => 'Pilih tanggal setelah hari ini.',
             'reason.required' => 'Pilih alasan lead ini tidak dilanjutkan.',
             'reason.in' => 'Alasan itu tidak dikenal.',
         ]);
 
-        $lead->update([
-            'status' => Lead::CLOSED,
-            'closed_reason' => $validated['reason'],
-            'closed_note' => trim((string) ($validated['note'] ?? '')) ?: null,
-            'closed_at' => Carbon::today(),
-        ]);
+        $lead->closeWithReason($validated['reason'], $validated['note'] ?? null, $validated['revisit_on'] ?? null);
 
         $this->toast(
             $lead->displayName().' ditutup',
@@ -83,6 +81,7 @@ class LeadClosureController extends Controller
                 'closed_reason' => null,
                 'closed_note' => null,
                 'closed_at' => null,
+                'revisit_on' => null,
                 'stage_changed_at' => Carbon::today(),
             ]);
 

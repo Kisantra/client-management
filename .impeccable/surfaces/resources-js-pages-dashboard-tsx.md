@@ -7,7 +7,7 @@ related_targets: ["resources/js/components/dashboard","resources/js/components/a
 
 ## Scope
 
-The authenticated dashboard at `/dashboard` plus the app shell it sits in (sidebar, header, navigable module placeholders). Visitor mode: **Operate** — this is a daily workspace, not a marketing surface.
+The authenticated dashboard at `/dashboard` sits inside the shared sidebar and header. Visitor mode is **Operate**.
 
 ## Audience and job
 
@@ -26,11 +26,15 @@ The firm's own digital marketing team, 8–20 people, opening the app at the sta
 
 "Lembut", picked by the user from a four-design visual comparison after two concept-led directions were rejected by sight. Light warm-neutral ground, white surfaces, hairline borders, generous radii, soft offset shadows, teal primary with a single anchored gradient tile. The lesson from the rejected rounds is recorded here on purpose: **this surface is judged on how pleasant and legible it is, not on how clever its concept is.**
 
+The team asked to reduce blank space. Keep the greeting and creation actions on a compact line when space permits. Group three widgets above the work. Use the teal task widget to show the share completed today. Show overdue and due-today follow-ups as a divided bar with both counts visible on phones. Keep lead shortcuts beside the stalled count. On laptops, stack the panels independently so a longer queue in one column leaves the next panel in the other column within reach. On phones, show the agenda, then the team queue, before reports.
+
+Keep the six pipeline stages visible together. Place the interactive twelve-month lead trend with the monthly figures when there is history. An empty news edition takes a single line on desktop and retains its link.
+
 ## Rules this surface holds
 
 - Red means lateness and nothing else. A pipeline bar shows the stalled share as a red segment inside the teal bar, never a fully red bar.
 - No figure ships alone. Every number carries the quantity it is measured against (published vs target, assigned vs capacity, leads vs content published).
-- Wide content scrolls inside its own container; the page never scrolls sideways.
+- Wide content scrolls inside its own container. Keep the page within the viewport.
 - Content is dense but never cramped — the density lever the user disliked in earlier rounds is gone.
 
 ## Memorable moment
@@ -42,4 +46,5 @@ The pipeline row: one glance shows both the size of a stage and the portion of i
 - Use live records for the modules the user can view. Hide empty queues while retaining the counts for each accessible priority.
 - The dashboard agenda opens with Tugas saya first and selected. Tim shows the shared agenda. Follow-ups and stalled leads keep their team scope.
 - Today's agenda already includes scheduled follow-ups. The three counts describe overlapping groups of work.
+- In the lead widget, show separate counts for active leads without a scheduled follow-up and archived leads due for a revisit. Link each nonzero count to its filtered list.
 - Keep task filters when opening the full list. The follow-up total leads to the queue. The stalled count opens the matching list across all periods and owners.

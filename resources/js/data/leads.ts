@@ -59,6 +59,7 @@ export type Lead = {
     /** Set only when it stopped: why, and when. */
     closedReason: string | null;
     closedAt: string | null;
+    revisitOn: string | null;
 };
 
 export function picAndService({
@@ -162,6 +163,10 @@ export type FollowUp = {
     via: string;
     note: string;
     done: boolean;
+    outcome: string | null;
+    resultNote: string | null;
+    completedBy: string | null;
+    completedOn: string | null;
 };
 
 export const rupiah = new Intl.NumberFormat('id-ID', {
@@ -213,6 +218,13 @@ export function entryDate(iso: string): string {
     return date.getFullYear() === TODAY.getFullYear()
         ? entryFormat.format(date)
         : entryFormatWithYear.format(date);
+}
+
+// Shift a WITA calendar date without depending on the browser's timezone.
+export function dateAfter(day: string, days: number): string {
+    const date = new Date(day + 'T00:00:00Z');
+
+    return new Date(date.valueOf() + days * DAY_MS).toISOString().slice(0, 10);
 }
 
 export function longDate(iso: string): string {

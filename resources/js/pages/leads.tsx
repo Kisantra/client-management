@@ -209,7 +209,7 @@ export default function Leads({
     const hasFilters =
         filters.tahap !== 'semua' ||
         filters.pj !== defaultPj ||
-        filters.status === 'mandek' ||
+        filters.status !== 'semua' ||
         filters.channel !== 'semua' ||
         filters.q !== '' ||
         filters.tampil !== 'aktif';
@@ -547,39 +547,22 @@ export default function Leads({
                         />
                     )}
 
-                    {closedView ? null : (
-                        <button
-                            type="button"
-                            onClick={() =>
-                                go({
-                                    status:
-                                        filters.status === 'mandek'
-                                            ? 'semua'
-                                            : 'mandek',
-                                })
-                            }
-                            title="Lead yang sudah melewati batas waktu di tahapnya"
-                            aria-pressed={filters.status === 'mandek'}
-                            className={cn(
-                                'inline-flex shrink-0 items-center justify-center gap-2 rounded-md border px-3 py-2.5 text-[0.8438rem] font-bold shadow-lift transition-colors',
-                                filters.status === 'mandek'
-                                    ? 'border-destructive bg-destructive text-destructive-foreground'
-                                    : 'border-border bg-card text-secondary-foreground hover:border-destructive/40 hover:text-destructive',
-                            )}
-                        >
-                            <span
-                                aria-hidden
-                                className={cn(
-                                    'size-1.5 rounded-full',
-                                    filters.status === 'mandek'
-                                        ? 'bg-current'
-                                        : 'bg-destructive',
-                                )}
-                            />
-                            Hanya mandek
-                        </button>
+                    {!closedView && (
+                        <FilterSelect
+                            label="Status follow-up"
+                            className={filterStyle}
+                            value={filters.status}
+                            onChange={(status) => go({ status })}
+                            options={[
+                                { value: 'semua', label: 'Semua status' },
+                                { value: 'mandek', label: 'Hanya mandek' },
+                                {
+                                    value: 'tanpa-follow-up',
+                                    label: 'Tanpa jadwal follow-up',
+                                },
+                            ]}
+                        />
                     )}
-
                     {canReset ? (
                         <button
                             type="button"

@@ -47,7 +47,7 @@ export function TeamLoad({ load }: { load: TeamLoadData }) {
     }
 
     return (
-        <ul className="flex flex-col gap-3.5">
+        <ul className="grid gap-x-8 gap-y-3.5 @min-[48rem]:grid-cols-2 @min-[80rem]:grid-cols-3">
             {load.members.map((member) => {
                 const share =
                     load.busiest > 0 ? (member.due / load.busiest) * 100 : 0;

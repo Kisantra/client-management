@@ -35,7 +35,8 @@ class LeadArchiveController extends Controller
         }
 
         // A closed client also belongs here. Entry dates never restrict this archive.
-        $query = Lead::closed();
+        $revisit = $request->query('kembali') === 'jatuh-tempo' ? 'jatuh-tempo' : 'semua';
+        $query = $revisit === 'semua' ? Lead::closed() : Lead::dueForRevisit();
         if (! $period->isOpen()) {
             $query->whereBetween('closed_at', [$period->from->toDateString(), $period->to->toDateTimeString()]);
         }
@@ -75,7 +76,7 @@ class LeadArchiveController extends Controller
             ->forPage($page, self::PER_PAGE)->get();
 
         return Inertia::render('lead-archive', [
-            'filters' => compact('q', 'pj', 'tahap', 'alasan'),
+            'filters' => [...compact('q', 'pj', 'tahap', 'alasan'), 'kembali' => $revisit],
             'period' => $period->toArray(),
             'periodOptions' => self::PERIODS,
             'reasonCounts' => ['semua' => $counts->sum(), ...$counts->all()],

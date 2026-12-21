@@ -8,6 +8,7 @@ use App\Models\Lead;
 use App\Models\Letter;
 use App\Models\User;
 use App\Support\ContentPlan;
+use App\Support\DayAgenda;
 use App\Support\NotificationFeed;
 use App\Support\Pipeline;
 use App\Support\ProjectManagement;
@@ -102,11 +103,16 @@ class HandleInertiaRequests extends Middleware
              | stages, their tolerances, or which of them cannot be entered
              | without a document. config/pipeline.php is the only source.
              */
+            // Dashboard owns its pipeline prop. The agenda needs these on every page.
+            'followUpPlan' => [
+                'followUpVia' => Pipeline::followUpVia(),
+                'outcomes' => config('followups.outcomes'),
+                'today' => DayAgenda::today()->toDateString(),
+            ],
             'pipeline' => [
                 'stages' => Pipeline::forClient(),
                 'requirements' => (object) config('pipeline.requires_document'),
                 'channels' => (object) Pipeline::channels(),
-                'followUpVia' => Pipeline::followUpVia(),
                 'services' => Pipeline::services(),
                 'closeReasons' => Pipeline::closeReasons(),
                 /* Whether signing a lead hands it to Project Management. */
@@ -153,9 +159,9 @@ class HandleInertiaRequests extends Middleware
              | looking, and how much of it is still unread. Reverb pushes the
              | live update; this is what a fresh page load starts from.
              */
-            'notifications' => fn () => RolePermissions::visible('content') ? [
+            'notifications' => fn () => (RolePermissions::visible('content') || RolePermissions::visible('leads')) ? [
                 ...NotificationFeed::page($request->user()),
-                'unread' => $request->user()->unreadNotifications()->count(),
+                'unread' => NotificationFeed::visible($request->user())->whereNull('read_at')->count(),
             ] : null,
 
         ];

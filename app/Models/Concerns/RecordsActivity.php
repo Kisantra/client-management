@@ -111,6 +111,11 @@ trait RecordsActivity
             'closed_at' => 'Tanggal ditutup',
             'date' => 'Tanggal',
             'done' => 'Selesai',
+            'revisit_on' => 'Hubungi kembali',
+            'outcome' => 'Hasil follow-up',
+            'result_note' => 'Catatan hasil',
+            'completed_at' => 'Waktu selesai',
+            'completed_by' => 'Diselesaikan oleh',
             'confirmed' => 'Dikonfirmasi',
             'resolved_at' => 'Diselesaikan',
             'name' => 'Nama',
@@ -191,6 +196,10 @@ trait RecordsActivity
 
         if ($value === null || $value === '' || $value === []) {
             return null;
+        }
+
+        if ($field === 'outcome') {
+            return config('followups.outcomes.'.$value.'.label', $value);
         }
 
         if ($field === 'service_choices') {

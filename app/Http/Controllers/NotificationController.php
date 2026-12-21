@@ -34,8 +34,7 @@ class NotificationController extends Controller
 
     public function read(Request $request, string $id)
     {
-        $request->user()
-            ->notifications()
+        NotificationFeed::visible($request->user())
             ->whereKey($id)
             ->firstOrFail()
             ->markAsRead();
@@ -62,7 +61,7 @@ class NotificationController extends Controller
 
     public function readAll(Request $request)
     {
-        $request->user()->unreadNotifications()->update(['read_at' => now()]);
+        NotificationFeed::visible($request->user())->whereNull('read_at')->update(['read_at' => now()]);
 
         $this->toast('Semua notifikasi sudah dibaca');
 

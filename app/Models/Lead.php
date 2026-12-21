@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\RecordsActivity;
+use App\Support\DayAgenda;
 use App\Support\Pipeline;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -11,6 +12,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
+/**
+ * @property Carbon|null $revisit_on
+ */
 class Lead extends Model
 {
     use RecordsActivity;
@@ -37,6 +41,7 @@ class Lead extends Model
             'last_contact_at' => 'date',
             'stalled_at' => 'date',
             'closed_at' => 'date',
+            'revisit_on' => 'date',
             'contract_start' => 'date',
             'contract_ends_at' => 'date',
             'value' => 'integer',
@@ -111,6 +116,7 @@ class Lead extends Model
         return $this->hasMany(LeadNote::class)->latest('created_at')->latest('id');
     }
 
+    /** @return HasMany<LeadFollowUp, $this> */
     public function followUps(): HasMany
     {
         return $this->hasMany(LeadFollowUp::class)->orderBy('scheduled_for');
@@ -238,6 +244,37 @@ class Lead extends Model
         return ! $this->isClosed() && $this->stalled_at->startOfDay()->lt(Carbon::today());
     }
 
+    public function closeWithReason(string $reason, ?string $note, ?string $revisitOn): void
+    {
+        $this->update([
+            'status' => self::CLOSED,
+            'closed_reason' => $reason,
+            'closed_note' => $note,
+            'closed_at' => DayAgenda::today(),
+            'revisit_on' => $reason === 'belum_butuh' ? $revisitOn : null,
+        ]);
+    }
+
+    /**
+     * @param  Builder<Lead>  $query
+     * @return Builder<Lead>
+     */
+    public function scopeDueForRevisit(Builder $query): Builder
+    {
+        return $query->closed()->where('closed_reason', 'belum_butuh')
+            ->whereDate('revisit_on', '<=', DayAgenda::today());
+    }
+
+    /**
+     * @param  Builder<Lead>  $query
+     * @return Builder<Lead>
+     */
+    public function scopeWithoutNextFollowUp(Builder $query): Builder
+    {
+        return $query->active()->where('stage', '!=', self::GRADUATED)
+            ->whereDoesntHave('followUps', fn (Builder $pending) => $pending->where('done', false));
+    }
+
     public function scopeStalled(Builder $query): Builder
     {
         return $query->active()->whereDate('stalled_at', '<', Carbon::today());
@@ -287,6 +324,7 @@ class Lead extends Model
             'status' => $this->status,
             'closedReason' => Pipeline::closeReasonLabel($this->closed_reason),
             'closedAt' => $this->closed_at?->toDateString(),
+            'revisitOn' => $this->revisit_on?->toDateString(),
         ];
     }
 

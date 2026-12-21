@@ -67,9 +67,11 @@ class LeadController extends Controller
         }
 
         $unscoped = $this->matching($filters, $period);
-        $active = $filters['status'] === 'mandek'
-            ? (clone $unscoped)->stalled()
-            : (clone $unscoped)->active();
+        $active = match ($filters['status']) {
+            'mandek' => (clone $unscoped)->stalled(),
+            'tanpa-follow-up' => (clone $unscoped)->withoutNextFollowUp(),
+            default => (clone $unscoped)->active(),
+        };
         $closed = (clone $unscoped)->closed();
 
         // Stage chips always return to the active pipeline, including from the archive.
@@ -226,6 +228,10 @@ class LeadController extends Controller
                 'via' => $followUp->via,
                 'note' => $followUp->note,
                 'done' => $followUp->done,
+                'outcome' => $followUp->outcomeLabel(),
+                'resultNote' => $followUp->result_note,
+                'completedBy' => $followUp->completed_by,
+                'completedOn' => $followUp->completed_at?->setTimezone('Asia/Makassar')->toDateString(),
             ])->all(),
             /* What has been written to this lead on the letterhead, newest
                first, so the offer sent last week is one click from the record. */
@@ -383,7 +389,7 @@ class LeadController extends Controller
 
         return [
             'tahap' => in_array($tahap, $stages, true) ? $tahap : 'semua',
-            'status' => $request->query('status') === 'mandek' ? 'mandek' : 'semua',
+            'status' => in_array($request->query('status'), ['mandek', 'tanpa-follow-up'], true) ? $request->query('status') : 'semua',
             'channel' => in_array($channel, $channels, true) ? $channel : 'semua',
             'pj' => is_string($pj) && trim($pj) !== '' ? trim($pj) : $defaultPj,
             'grup' => is_string($grup) && isset(self::GROUP_COLUMNS[$grup]) ? $grup : 'tanpa',

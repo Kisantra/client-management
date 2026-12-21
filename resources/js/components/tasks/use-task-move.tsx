@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PublishDialog } from '@/components/content/publish-dialog';
+import { FollowUpResultDialog } from '@/components/leads/followup-result-dialog';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -59,7 +60,10 @@ export function useTaskMove() {
             return;
         }
 
-        if (item.kind === 'content') {
+        if (
+            item.kind === 'content' ||
+            (item.kind === 'followup' && to === 'done')
+        ) {
             setConfirm({ item, to });
         } else {
             save({ item, to });
@@ -74,7 +78,16 @@ export function useTaskMove() {
     const label = confirm?.to === 'todo' ? 'Draft' : 'Review';
     const dialog =
         confirm &&
-        (confirm.to === 'done' ? (
+        (confirm.item.leadId ? (
+            <FollowUpResultDialog
+                leadId={confirm.item.leadId}
+                id={confirm.item.id}
+                company={confirm.item.title}
+                via={confirm.item.detail ?? ''}
+                at={confirm.item.due}
+                onClose={() => setConfirm(null)}
+            />
+        ) : confirm.to === 'done' ? (
             <PublishDialog
                 open
                 onOpenChange={close}

@@ -24,8 +24,8 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { daysAgoDate, TODAY } from '@/data/leads';
-import { usePipeline } from '@/hooks/use-pipeline';
+import { asDate, dateAfter } from '@/data/leads';
+import { useFollowUpPlan } from '@/hooks/use-pipeline';
 import { store as storeFollowUp } from '@/routes/leads/follow-ups';
 
 /** Quick horizons; the calendar covers anything else. */
@@ -64,9 +64,9 @@ export function FollowUpDialog({
     company: string;
     stageLabel: string;
 }) {
-    const { followUpVia } = usePipeline();
+    const { followUpVia, today } = useFollowUpPlan();
 
-    const [at, setAt] = useState<Date>(() => daysAgoDate(-3));
+    const [at, setAt] = useState<Date>(() => asDate(dateAfter(today, 3)));
     const [via, setVia] = useState(followUpVia[0]);
     const [note, setNote] = useState('');
     const [pickerOpen, setPickerOpen] = useState(false);
@@ -75,7 +75,7 @@ export function FollowUpDialog({
 
     const close = (next: boolean) => {
         if (!next) {
-            setAt(daysAgoDate(-3));
+            setAt(asDate(dateAfter(today, 3)));
             setVia(followUpVia[0]);
             setNote('');
             setFailed(null);
@@ -130,7 +130,11 @@ export function FollowUpDialog({
                                     key={option.days}
                                     type="button"
                                     onClick={() =>
-                                        setAt(daysAgoDate(-option.days))
+                                        setAt(
+                                            asDate(
+                                                dateAfter(today, option.days),
+                                            ),
+                                        )
                                     }
                                     className="rounded-md border border-border bg-card px-3 py-1.5 text-xs font-bold text-secondary-foreground shadow-lift transition-colors hover:border-primary/35 hover:text-primary-deep"
                                 >
@@ -167,7 +171,7 @@ export function FollowUpDialog({
 
                                         setPickerOpen(false);
                                     }}
-                                    disabled={{ before: TODAY }}
+                                    disabled={{ before: asDate(today) }}
                                     defaultMonth={at}
                                     autoFocus
                                 />

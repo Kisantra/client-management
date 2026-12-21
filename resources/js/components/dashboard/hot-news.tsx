@@ -1,5 +1,11 @@
 import { Link } from '@inertiajs/react';
-import { ArrowRight, ArrowUpRight, ChevronDown, FileText } from 'lucide-react';
+import {
+    ArrowRight,
+    ArrowUpRight,
+    ChevronDown,
+    FileText,
+    Newspaper,
+} from 'lucide-react';
 import { Panel } from '@/components/dashboard/panel';
 import { NewsCover } from '@/components/news-cover';
 import {
@@ -18,20 +24,38 @@ export type NewsEdition = {
 };
 
 export function HotNews({ edition }: { edition: NewsEdition | null }) {
+    if (!edition) {
+        return (
+            <section
+                aria-label="Berita terhangat"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-4 py-2.5 text-xs"
+            >
+                <h2 className="flex items-center gap-2 text-[0.8438rem] font-bold">
+                    <Newspaper aria-hidden className="size-4 text-primary" />
+                    Berita terhangat
+                </h2>
+                <Link
+                    href={news()}
+                    className="ml-auto inline-flex min-h-7 items-center gap-1 font-bold text-primary-deep hover:underline @min-[36rem]/dashboard:order-last"
+                >
+                    Semua berita <ArrowRight className="size-3.5" aria-hidden />
+                </Link>
+                <p className="w-full text-muted-foreground @min-[36rem]/dashboard:w-auto">
+                    Belum ada berita pilihan dalam tujuh hari terakhir.
+                </p>
+            </section>
+        );
+    }
+
     return (
         <Panel
             title="Berita terhangat"
-            className="p-4 sm:p-5"
-            meta={
-                edition && (
-                    <time dateTime={edition.date}>
-                        {dayLabel(edition.date)}
-                    </time>
-                )
-            }
+            icon={Newspaper}
+            className="@container p-4"
+            meta={<time dateTime={edition.date}>{dayLabel(edition.date)}</time>}
             footer={
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[0.8438rem] font-bold text-primary-deep">
-                    {edition?.briefId && (
+                    {edition.briefId && (
                         <Link
                             href={brief(edition.briefId)}
                             className="inline-flex items-center gap-1.5 hover:underline"
@@ -50,19 +74,13 @@ export function HotNews({ edition }: { edition: NewsEdition | null }) {
                 </div>
             }
         >
-            {edition ? (
-                <ul className="-mt-2 divide-y divide-border">
-                    {edition.items.map((item) => (
-                        <li key={item.id} className="py-3">
-                            <NewsHeadline item={item} />
-                        </li>
-                    ))}
-                </ul>
-            ) : (
-                <p className="pb-4 text-sm text-muted-foreground">
-                    Belum ada berita pilihan dalam tujuh hari terakhir.
-                </p>
-            )}
+            <ul className="-mt-2 divide-y divide-border @min-[54rem]:grid @min-[54rem]:grid-cols-2 @min-[54rem]:items-start @min-[54rem]:gap-x-6 @min-[54rem]:divide-none">
+                {edition.items.map((item) => (
+                    <li key={item.id} className="py-3 only:col-span-full">
+                        <NewsHeadline item={item} />
+                    </li>
+                ))}
+            </ul>
         </Panel>
     );
 }

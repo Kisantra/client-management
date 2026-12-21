@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { CircleSlash, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
+import { RevisitDate } from '@/components/leads/followup-result-dialog';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -11,7 +12,8 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { useCloseReasons } from '@/hooks/use-pipeline';
+import { dateAfter } from '@/data/leads';
+import { useCloseReasons, useFollowUpPlan } from '@/hooks/use-pipeline';
 import { leadStatusChanged } from '@/lib/lead-refresh';
 import { cn } from '@/lib/utils';
 import { store as closeLead } from '@/routes/leads/closure';
@@ -37,6 +39,8 @@ export function CloseLeadDialog({
     stageLabel: string;
 }) {
     const reasons = useCloseReasons();
+    const { today, outcomes } = useFollowUpPlan();
+    const [revisit, setRevisit] = useState('');
 
     const [reason, setReason] = useState<string | null>(null);
     const [note, setNote] = useState('');
@@ -64,7 +68,11 @@ export function CloseLeadDialog({
 
         router.post(
             closeLead(leadId).url,
-            { reason, note: note.trim() },
+            {
+                reason,
+                note: note.trim(),
+                revisit_on: reason === 'belum_butuh' ? revisit : null,
+            },
             {
                 preserveScroll: true,
                 onStart: () => {
@@ -121,7 +129,19 @@ export function CloseLeadDialog({
                                     name="close-reason"
                                     value={item.key}
                                     checked={picked}
-                                    onChange={() => setReason(item.key)}
+                                    onChange={() => {
+                                        setReason(item.key);
+                                        setRevisit(
+                                            item.key === 'belum_butuh' &&
+                                                outcomes.belum_butuh.days !==
+                                                    null
+                                                ? dateAfter(
+                                                      today,
+                                                      outcomes.belum_butuh.days,
+                                                  )
+                                                : '',
+                                        );
+                                    }}
                                     className="mt-1 size-3.5 shrink-0 accent-primary"
                                 />
                                 <span className="min-w-0">
@@ -145,6 +165,9 @@ export function CloseLeadDialog({
                         <Problem>Pilih salah satu alasannya dulu.</Problem>
                     ) : null}
                 </fieldset>
+                {reason === 'belum_butuh' && (
+                    <RevisitDate value={revisit} onChange={setRevisit} />
+                )}
 
                 <div className="flex flex-col gap-1.5">
                     <label

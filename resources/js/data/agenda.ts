@@ -28,6 +28,7 @@ export type AgendaItem = {
     links?: Partial<Record<ChannelKey, string>>;
     detail: string | null;
     note: string | null;
+    outcome: string | null;
     leadId: number | null;
     assignee: number | null;
     destinations: Progress[];

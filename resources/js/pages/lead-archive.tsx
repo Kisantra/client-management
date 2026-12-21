@@ -40,7 +40,13 @@ import { archive, show } from '@/routes/leads';
 import type { SharedProps } from '@/types/shared';
 
 type ArchivedLead = Lead & { closedNote: string | null };
-type Filters = { q: string; pj: string; tahap: string; alasan: string };
+type Filters = {
+    q: string;
+    pj: string;
+    tahap: string;
+    alasan: string;
+    kembali: string;
+};
 type ArchiveRequest = {
     params: Record<string, string | number | null>;
     preserveScroll: boolean;
@@ -172,6 +178,7 @@ export default function LeadArchive({
             tahap: 'semua',
             pj: 'semua',
             alasan: 'semua',
+            kembali: 'semua',
             periode: 'semua',
         });
     };
@@ -180,6 +187,7 @@ export default function LeadArchive({
         filters.tahap !== 'semua' ||
         filters.pj !== 'semua' ||
         filters.alasan !== 'semua' ||
+        filters.kembali !== 'semua' ||
         period.key !== 'semua';
     const total = counts?.archivedLeads ?? 0;
     const manage = can('leads');
@@ -259,6 +267,26 @@ export default function LeadArchive({
                             </button>
                         );
                     })}
+                </div>
+                <div>
+                    <Button
+                        type="button"
+                        variant={
+                            filters.kembali === 'semua' ? 'outline' : 'default'
+                        }
+                        aria-pressed={filters.kembali !== 'semua'}
+                        onClick={() =>
+                            go({
+                                kembali:
+                                    filters.kembali === 'semua'
+                                        ? 'jatuh-tempo'
+                                        : 'semua',
+                                alasan: 'semua',
+                            })
+                        }
+                    >
+                        Perlu dihubungi kembali
+                    </Button>
                 </div>
                 <div className="grid grid-cols-2 items-center gap-2.5 @min-[47rem]:grid-cols-[minmax(12rem,1fr)_10.5rem_10.5rem_auto]">
                     <div className="relative col-span-2 @min-[47rem]:col-span-1">
@@ -493,6 +521,12 @@ function ArchiveRow({
                 <span className="font-semibold text-secondary-foreground">
                     {lead.closedReason ?? 'Tanpa alasan'}
                 </span>
+                {lead.revisitOn && (
+                    <p className="mt-1 text-xs font-semibold text-primary-deep">
+                        Hubungi kembali ·{' '}
+                        {dateFormat.format(asDate(lead.revisitOn))}
+                    </p>
+                )}
                 {lead.closedNote && (
                     <span
                         className="mt-0.5 line-clamp-2 text-xs wrap-anywhere text-muted-foreground"

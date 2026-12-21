@@ -5,10 +5,25 @@ namespace App\Support;
 use App\Models\ContentComment;
 use App\Models\User;
 use App\Notifications\ContentCommentAdded;
+use App\Notifications\ContentStatusChanged;
+use App\Notifications\FollowUpReminder;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Pagination\Cursor;
 
 class NotificationFeed
 {
+    /** @return MorphMany<DatabaseNotification, User> */
+    public static function visible(User $user): MorphMany
+    {
+        $types = RolePermissions::visible('content') ? [ContentCommentAdded::class, ContentStatusChanged::class] : [];
+        if (RolePermissions::visible('leads')) {
+            $types[] = FollowUpReminder::class;
+        }
+
+        return $user->notifications()->whereIn('type', $types);
+    }
+
     /**
      * Only a thread's size and this reader's unread receipts belong in the calendar.
      * Comments can be deleted. Match their IDs before showing a badge, falling back
@@ -51,7 +66,7 @@ class NotificationFeed
     /** Use the same ordering for the header and every subsequent page. */
     public static function page(User $user, ?Cursor $cursor = null, bool $unreadOnly = false): array
     {
-        $page = $user->notifications()
+        $page = self::visible($user)
             ->when($unreadOnly, fn ($query) => $query->whereNull('read_at'))
             ->reorder('created_at', 'desc')
             ->orderByDesc('id')

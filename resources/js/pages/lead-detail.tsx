@@ -1,4 +1,4 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import {
     ArrowLeft,
     CalendarClock,
@@ -17,11 +17,13 @@ import { useState } from 'react';
 import { ChannelIcon } from '@/components/leads/channel-icon';
 import { CloseLeadDialog } from '@/components/leads/close-lead-dialog';
 import { FollowUpDialog } from '@/components/leads/followup-dialog';
+import { FollowUpResultDialog } from '@/components/leads/followup-result-dialog';
 import { HandoffPanel } from '@/components/leads/handoff-panel';
 import { LeadNotes } from '@/components/leads/lead-notes';
 import { OfficeMap } from '@/components/leads/office-map';
 import { STAGE_DOT } from '@/components/leads/stage-mark';
 import { StageMoveDialog } from '@/components/leads/stage-move-dialog';
+import { WhatsAppDraft, whatsappUrl } from '@/components/leads/whatsapp-draft';
 import { StatusPill } from '@/components/letters/status-pill';
 import { Button } from '@/components/ui/button';
 import {
@@ -60,7 +62,6 @@ import { cn } from '@/lib/utils';
 import { clients, leads } from '@/routes';
 import { show as contentShow } from '@/routes/content';
 import { archive as leadArchive, edit as leadEdit } from '@/routes/leads';
-import { update as updateFollowUp } from '@/routes/leads/follow-ups';
 import { create as letterCreate, show as letterShow } from '@/routes/letters';
 
 type Props = {
@@ -246,6 +247,7 @@ export default function LeadDetailPage({
                         >
                             <FollowUpList
                                 items={followUps}
+                                company={lead.company}
                                 leadId={lead.id}
                                 closed={closed}
                             />
@@ -357,9 +359,17 @@ export default function LeadDetailPage({
                                         <ContactAction
                                             icon={MessageCircle}
                                             label="WhatsApp"
-                                            href={`https://wa.me/62${lead.phone.replace(/\D/g, '').replace(/^0/, '')}`}
+                                            href={whatsappUrl(lead.phone)}
                                             external
                                         />
+                                        {can('leads') && (
+                                            <WhatsAppDraft
+                                                key={lead.id}
+                                                phone={lead.phone}
+                                                pic={lead.pic}
+                                                company={lead.company}
+                                            />
+                                        )}
                                     </>
                                 ) : null}
                                 {lead.email ? (
@@ -478,6 +488,12 @@ export default function LeadDetailPage({
                                         </span>
                                         .
                                     </p>
+                                    {lead.revisitOn && (
+                                        <p className="mt-2 text-xs font-bold text-primary-deep">
+                                            Hubungi kembali ·{' '}
+                                            {longDate(lead.revisitOn)}
+                                        </p>
+                                    )}
                                     {lead.closedNote ? (
                                         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                                             {lead.closedNote}
@@ -697,15 +713,19 @@ function handoverRows(lead: LeadDetail) {
 }
 
 function FollowUpList({
+    company,
     items,
     leadId,
     closed,
 }: {
+    company: string;
     items: FollowUp[];
     leadId: number;
     closed: boolean;
 }) {
     const can = usePermissions();
+
+    const [recording, setRecording] = useState<FollowUp | null>(null);
 
     if (items.length === 0) {
         return (
@@ -716,82 +736,105 @@ function FollowUpList({
     }
 
     return (
-        <ul className="flex flex-col gap-3">
-            {items.map((item) => (
-                <li
-                    key={item.id}
-                    /* The action sits beside the text where there is room and
+        <>
+            {recording && (
+                <FollowUpResultDialog
+                    leadId={leadId}
+                    id={recording.id}
+                    via={recording.via}
+                    at={recording.at}
+                    company={company}
+                    onClose={() => setRecording(null)}
+                />
+            )}
+            <ul className="flex flex-col gap-3">
+                {items.map((item) => (
+                    <li
+                        key={item.id}
+                        /* The action sits beside the text where there is room and
                        drops under it on a phone, instead of pinching the note. */
-                    className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 sm:grid-cols-[auto_1fr_auto] sm:items-start"
-                >
-                    <span
-                        className={cn(
-                            'mt-0.5 grid size-7 shrink-0 place-items-center rounded-md',
-                            item.done
-                                ? 'bg-neutral-soft text-muted-foreground'
-                                : 'bg-primary-soft text-primary-deep',
-                        )}
-                        aria-hidden
+                        className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 sm:grid-cols-[auto_1fr_auto] sm:items-start"
                     >
-                        {item.done ? (
-                            <Check className="size-3.5" strokeWidth={2.5} />
-                        ) : (
-                            <CalendarClock
-                                className="size-3.5"
-                                strokeWidth={2}
-                            />
-                        )}
-                    </span>
+                        <span
+                            className={cn(
+                                'mt-0.5 grid size-7 shrink-0 place-items-center rounded-md',
+                                item.done
+                                    ? 'bg-neutral-soft text-muted-foreground'
+                                    : 'bg-primary-soft text-primary-deep',
+                            )}
+                            aria-hidden
+                        >
+                            {item.done ? (
+                                <Check className="size-3.5" strokeWidth={2.5} />
+                            ) : (
+                                <CalendarClock
+                                    className="size-3.5"
+                                    strokeWidth={2}
+                                />
+                            )}
+                        </span>
 
-                    <span className="min-w-0">
-                        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                            <span
-                                className={cn(
-                                    'text-[0.8438rem] font-bold',
-                                    item.done && 'text-muted-foreground',
-                                )}
-                            >
-                                {longDate(item.at)}
-                            </span>
-                            <span className="text-xs text-muted-foreground">
-                                {item.via}
-                            </span>
-                            {item.done ? null : (
+                        <span className="min-w-0">
+                            <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                                 <span
                                     className={cn(
-                                        'rounded-full px-2 py-0.5 text-[0.6875rem] font-extrabold',
-                                        closed
-                                            ? 'bg-neutral-soft text-muted-foreground'
-                                            : 'bg-primary-soft text-primary-deep',
+                                        'text-[0.8438rem] font-bold',
+                                        item.done && 'text-muted-foreground',
                                     )}
                                 >
-                                    {closed ? 'Batal' : 'Terjadwal'}
+                                    {longDate(item.at)}
+                                </span>
+                                <span className="text-xs text-muted-foreground">
+                                    {item.via}
+                                </span>
+                                {item.done ? null : (
+                                    <span
+                                        className={cn(
+                                            'rounded-full px-2 py-0.5 text-[0.6875rem] font-extrabold',
+                                            closed
+                                                ? 'bg-neutral-soft text-muted-foreground'
+                                                : 'bg-primary-soft text-primary-deep',
+                                        )}
+                                    >
+                                        {closed ? 'Batal' : 'Terjadwal'}
+                                    </span>
+                                )}
+                            </span>
+                            <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
+                                {item.note}
+                            </span>
+                            {item.done && item.outcome && (
+                                <span className="mt-1.5 block text-xs leading-relaxed wrap-anywhere">
+                                    <strong className="text-primary-deep">
+                                        {item.outcome}
+                                    </strong>
+                                    {item.resultNote && (
+                                        <span className="block whitespace-pre-wrap">
+                                            {item.resultNote}
+                                        </span>
+                                    )}
+                                    <span className="block text-muted-foreground">
+                                        {item.completedBy} ·{' '}
+                                        {item.completedOn &&
+                                            longDate(item.completedOn)}
+                                    </span>
                                 </span>
                             )}
                         </span>
-                        <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-                            {item.note}
-                        </span>
-                    </span>
 
-                    {item.done || closed || !can('leads') ? null : (
-                        <button
-                            type="button"
-                            onClick={() =>
-                                router.patch(
-                                    updateFollowUp([leadId, item.id]).url,
-                                    { done: true },
-                                    { preserveScroll: true },
-                                )
-                            }
-                            className="col-start-2 justify-self-start rounded-md bg-neutral-soft px-2.5 py-1.5 text-xs font-bold text-secondary-foreground transition-colors hover:bg-primary-soft hover:text-primary-deep sm:col-start-3 sm:justify-self-end"
-                        >
-                            Tandai selesai
-                        </button>
-                    )}
-                </li>
-            ))}
-        </ul>
+                        {item.done || closed || !can('leads') ? null : (
+                            <button
+                                type="button"
+                                onClick={() => setRecording(item)}
+                                className="col-start-2 justify-self-start rounded-md bg-neutral-soft px-2.5 py-1.5 text-xs font-bold text-secondary-foreground transition-colors hover:bg-primary-soft hover:text-primary-deep sm:col-start-3 sm:justify-self-end"
+                            >
+                                Catat hasil
+                            </button>
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </>
     );
 }
 

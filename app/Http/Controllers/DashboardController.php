@@ -145,7 +145,7 @@ class DashboardController extends Controller
      *
      * @return array{
      *     items: array<int, array<string, mixed>>,
-     *     overdue: int, today: int, rest: int
+     *     overdue: int, today: int, rest: int, unscheduled: int, revisits: int
      * }
      */
     private function followUps(): array
@@ -182,6 +182,8 @@ class DashboardController extends Controller
                     'daysLate' => (int) $item->scheduled_for->startOfDay()->diffInDays($today),
                 ])
                 ->all(),
+            'unscheduled' => Lead::withoutNextFollowUp()->count(),
+            'revisits' => Lead::dueForRevisit()->count(),
             'overdue' => $overdue,
             'today' => $total - $overdue,
             'rest' => max($total - self::QUEUE_SHOWN, 0),

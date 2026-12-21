@@ -192,20 +192,20 @@ final class DayAgenda
             ->selectRaw("'task' as kind, tasks.id, tasks.title, users.name as owner,
                 date(due_on) as due, due_time as at_time, (completed_at is not null) as done,
                 completed_at as finished_at, assigned_to, created_by, null as lead_id, null as detail,
-                null as note, null as channels, null as entity, tasks.started_at");
+                null as note, null as channels, null as entity, tasks.started_at, null as outcome");
 
         $content = DB::table('contents')
             ->when($mine, fn ($q) => $q->where('owner', $mine->name))
             ->selectRaw("'content', id, title, owner, date(scheduled_for), scheduled_time,
                 (status = ?), published_at, null, null, null, status, null, channels, null,
-                case when status in ('review', 'approved') then status_changed_at end", [Content::PUBLISHED]);
+                case when status in ('review', 'approved') then status_changed_at end, null", [Content::PUBLISHED]);
 
         $followUps = DB::table('lead_follow_ups as f')
             ->join('leads as l', 'l.id', '=', 'f.lead_id')
             ->where('l.status', Lead::ACTIVE)
             ->when($mine, fn ($q) => $q->where('l.owner', $mine->name))
             ->selectRaw("'followup', f.id, l.company, l.owner, date(f.scheduled_for), null,
-                f.done, f.updated_at, null, null, l.id, f.via, f.note, null, l.entity, f.started_at");
+                f.done, coalesce(f.completed_at, f.updated_at), null, null, l.id, f.via, f.note, null, l.entity, f.started_at, f.outcome");
 
         return DB::query()->fromSub($tasks->unionAll($content)->unionAll($followUps), 'work');
     }
@@ -234,6 +234,7 @@ final class DayAgenda
             'inProgress' => ! $item->done && $item->started_at !== null,
             'detail' => $item->kind === 'content' ? ContentPlan::label($item->detail) : $item->detail,
             'note' => $item->note,
+            'outcome' => $item->outcome ? config('followups.outcomes.'.$item->outcome.'.label') : null,
             'leadId' => $item->lead_id,
             'assignee' => $item->assigned_to,
             'editable' => $editable,

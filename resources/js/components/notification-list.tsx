@@ -176,7 +176,7 @@ export function NotificationList({
                     <p className="max-w-[34ch] text-xs leading-relaxed text-muted-foreground">
                         {unreadOnly
                             ? 'Buka Semua untuk melihat riwayat notifikasi.'
-                            : 'Catatan review dan perubahan status konten dari tim akan muncul di sini.'}
+                            : 'Pengingat dan kabar dari tim akan muncul di sini.'}
                     </p>
                 </div>
             )}
