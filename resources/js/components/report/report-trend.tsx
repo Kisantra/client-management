@@ -7,28 +7,31 @@ import { cn } from '@/lib/utils';
 
 type Metric =
     | 'leads'
-    | 'clients'
-    | 'deals'
+    | 'signed'
+    | 'conversion'
     | 'value'
     | 'planned'
     | 'published'
     | 'upcoming'
     | 'late';
+type Cohort = { leads: number; converted: number };
 export type Figure = {
     key: Metric;
     label: string;
-    value: number;
-    was: number;
+    value: number | null;
+    was: number | null;
     note: string;
-    series: number[];
+    series: (number | null)[];
+    cohorts?: Cohort[];
 };
-type Bucket = { from: string; to: string } & Record<Metric, number>;
+type Bucket = { from: string; to: string; conversion: number | null } & Cohort &
+    Record<Exclude<Metric, 'conversion'>, number>;
 export type Trend = { step: number; current: Bucket[]; previous: Bucket[] };
 
 const chartTitles: Record<Metric, string> = {
     leads: 'Tren lead masuk',
-    clients: 'Tren perolehan client',
-    deals: 'Tren Deal',
+    signed: 'Tren Deal & Client Aktif',
+    conversion: 'Tren konversi lead',
     value: 'Tren estimasi nilai',
     planned: 'Tren jadwal konten',
     published: 'Tren konten tayang',
@@ -65,8 +68,32 @@ export function amount(value: number, exact = false) {
     return `Rp ${nf.format(value)}`;
 }
 
-export function format(metric: Metric, value: number, exact = false) {
+export function format(metric: Metric, value: number | null, exact = false) {
+    if (value === null) {
+        return '—';
+    }
+
+    if (metric === 'conversion') {
+        return nf2.format(value) + '%';
+    }
+
     return metric === 'value' ? amount(value, exact) : nf.format(value);
+}
+
+export function leadCount({ converted, leads }: Cohort) {
+    return leads === 0
+        ? 'Tidak ada lead masuk'
+        : `${nf.format(converted)} dari ${nf.format(leads)} lead`;
+}
+
+// Missing observations break a line instead of implying a drop to zero.
+export function linePath(points: ({ x: number; y: number } | null)[]) {
+    return points
+        .map((point, i) =>
+            point ? `${points[i - 1] ? 'L' : 'M'}${point.x},${point.y}` : '',
+        )
+        .join(' ')
+        .trim();
 }
 
 function tickStep(max: number) {
@@ -98,18 +125,23 @@ export function TrendChart({
     const [focus, setFocus] = useState<number | null>(null);
     const n = Math.max(current.length, previous.length);
     const at = focus === null ? null : Math.min(focus, n - 1);
-    const max = Math.max(
-        ...current.map((r) => r[key]),
-        ...previous.map((r) => r[key]),
-    );
-    const unit = tickStep(max);
+    const observations = [...current, ...previous]
+        .map((row) => row[key])
+        .filter((v) => v !== null);
+    const max = Math.max(0, ...observations);
+    const rate = key === 'conversion';
+    const unit = rate && max > 80 ? 25 : tickStep(max);
     const ticks = Math.max(Math.ceil(max / unit), 2);
     const ceiling = unit * ticks;
     const x = (i: number) => ((i + 0.5) / n) * 100;
     const y = (v: number) => (v / ceiling) * 100;
-    const points = previous
-        .map((d, i) => `${x(i)},${100 - y(d[key])}`)
-        .join(' ');
+    const points = linePath(
+        previous.map((row, i) => {
+            const value = row[key];
+
+            return value === null ? null : { x: x(i), y: 100 - y(value) };
+        }),
+    );
     const axisMarks = (count: number) =>
         new Set(
             Array.from({ length: count }, (_, i) =>
@@ -127,10 +159,17 @@ export function TrendChart({
         );
         setFocus(Math.min(n - 1, Math.max(0, index)));
     };
+    const reading = (row: Bucket) => {
+        const value = format(key, row[key], true);
+
+        if (!rate) {
+            return value;
+        }
+
+        return row.leads ? `${value} · ${leadCount(row)}` : leadCount(row);
+    };
     const selectedText = (row: Bucket) =>
-        row
-            ? `${dateRange(row)} · ${format(key, row[key], true)}`
-            : 'Di luar periode';
+        row ? `${dateRange(row)} · ${reading(row)}` : 'Di luar periode';
 
     return (
         <section
@@ -165,13 +204,15 @@ export function TrendChart({
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {figure.note} · {step === 1 ? 'Harian' : `Per ${step} hari`}
             </p>
-            {max === 0 ? (
+            {observations.length === 0 || (!rate && max === 0) ? (
                 <div className="flex min-h-44 flex-1 flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
                     <ChartColumn className="size-6" aria-hidden />
                     <p className="font-semibold text-foreground">
-                        {key === 'value'
-                            ? 'Belum ada estimasi nilai'
-                            : 'Belum ada aktivitas untuk metrik ini'}
+                        {rate
+                            ? 'Tidak ada lead masuk di kedua periode'
+                            : key === 'value'
+                              ? 'Belum ada estimasi nilai'
+                              : 'Belum ada aktivitas untuk metrik ini'}
                     </p>
                     <p className="text-xs">Pilih metrik atau periode lain.</p>
                 </div>
@@ -184,7 +225,9 @@ export function TrendChart({
                         <div key={row.from}>
                             <div className="mb-2 flex flex-wrap justify-between gap-2 text-sm">
                                 <span>{dateRange(row)}</span>
-                                <strong>{format(key, row[key], true)}</strong>
+                                <strong className="text-right">
+                                    {reading(row)}
+                                </strong>
                             </div>
                             <div className="h-5 overflow-hidden rounded bg-neutral-soft">
                                 <div
@@ -195,7 +238,10 @@ export function TrendChart({
                                             : 'bg-primary',
                                     )}
                                     style={{
-                                        width: (100 * row[key]) / max + '%',
+                                        width: rate
+                                            ? (row[key] ?? 0) + '%'
+                                            : (100 * (row[key] ?? 0)) / max +
+                                              '%',
                                     }}
                                 />
                             </div>
@@ -206,7 +252,7 @@ export function TrendChart({
                 <div
                     className={cn(
                         'relative mt-7 mb-7 min-h-44 flex-1 sm:min-h-52',
-                        key === 'value' ? 'ml-20' : 'ml-8',
+                        key === 'value' ? 'ml-20' : rate ? 'ml-12' : 'ml-8',
                     )}
                     data-numeric
                 >
@@ -241,8 +287,15 @@ export function TrendChart({
                                             'border-t-2 border-dashed border-primary-deep bg-chart-1',
                                     )}
                                     style={{
-                                        height: y(row[key]) + '%',
-                                        display: row[key] ? 'block' : 'none',
+                                        height:
+                                            rate && row[key] === 0
+                                                ? '2px'
+                                                : y(row[key] ?? 0) + '%',
+                                        display:
+                                            row[key] === null ||
+                                            (!rate && row[key] === 0)
+                                                ? 'none'
+                                                : 'block',
                                     }}
                                 />
                                 {(visible.has(i) || small.has(i)) && (
@@ -271,8 +324,8 @@ export function TrendChart({
                         preserveAspectRatio="none"
                         aria-hidden
                     >
-                        <polyline
-                            points={points}
+                        <path
+                            d={points}
                             fill="none"
                             stroke="var(--card)"
                             strokeWidth="3.5"
@@ -280,8 +333,8 @@ export function TrendChart({
                             vectorEffect="non-scaling-stroke"
                             strokeDasharray="4 4"
                         />
-                        <polyline
-                            points={points}
+                        <path
+                            d={points}
                             fill="none"
                             stroke="var(--muted-foreground)"
                             strokeDasharray="4 4"
@@ -289,17 +342,20 @@ export function TrendChart({
                             vectorEffect="non-scaling-stroke"
                         />
                     </svg>
-                    {previous.map((row, i) => (
-                        <span
-                            key={row.from}
-                            aria-hidden
-                            className="pointer-events-none absolute size-1.5 -translate-x-1/2 translate-y-1/2 rounded-full border-[1.5px] border-muted-foreground bg-card"
-                            style={{
-                                left: x(i) + '%',
-                                bottom: y(row[key]) + '%',
-                            }}
-                        />
-                    ))}
+                    {previous.map(
+                        (row, i) =>
+                            row[key] !== null && (
+                                <span
+                                    key={row.from}
+                                    aria-hidden
+                                    className="pointer-events-none absolute size-1.5 -translate-x-1/2 translate-y-1/2 rounded-full border-[1.5px] border-muted-foreground bg-card"
+                                    style={{
+                                        left: x(i) + '%',
+                                        bottom: y(row[key]) + '%',
+                                    }}
+                                />
+                            ),
+                    )}
                     <div
                         role="slider"
                         tabIndex={0}
@@ -380,7 +436,7 @@ export function TrendChart({
                                         </span>
                                         <strong>
                                             {row
-                                                ? format(key, row[key], true)
+                                                ? reading(row)
                                                 : 'Di luar periode'}
                                         </strong>
                                     </div>
