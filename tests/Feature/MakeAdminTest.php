@@ -21,7 +21,7 @@ it('grants admin access to the matching active account without changing its job 
 });
 
 it('leaves mismatched and inactive accounts unchanged', function (string $name, bool $active) {
-    $user = User::factory()->create(['name' => $name, 'is_active' => $active]);
+    $user = User::factory()->create(['name' => $name, 'is_active' => $active, 'access_role' => null]);
 
     $this->artisan('user:make-admin', ['email' => $user->email, '--name' => 'Alexander'])
         ->assertFailed();

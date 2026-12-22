@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToLead;
 use App\Models\Concerns\RecordsActivity;
 use App\Support\Pipeline;
 use Illuminate\Database\Eloquent\Builder;
@@ -49,6 +50,7 @@ use Illuminate\Support\Collection;
  */
 class Letter extends Model
 {
+    use BelongsToLead;
     use RecordsActivity {
         activityFieldLabels as sharedFieldLabels;
         activityValue as sharedValue;
@@ -82,12 +84,6 @@ class Letter extends Model
     public function template(): BelongsTo
     {
         return $this->belongsTo(LetterTemplate::class, 'letter_template_id');
-    }
-
-    /** @return BelongsTo<Lead, $this> */
-    public function lead(): BelongsTo
-    {
-        return $this->belongsTo(Lead::class);
     }
 
     /** @return BelongsTo<User, $this> */
@@ -251,6 +247,10 @@ class Letter extends Model
         ], $this->signatureBlocks());
     }
 
+    /**
+     * @param  Builder<Letter>  $query
+     * @return Builder<Letter>
+     */
     public function scopeStatus(Builder $query, ?string $status): Builder
     {
         return $status ? $query->where('status', $status) : $query;
@@ -350,12 +350,15 @@ class Letter extends Model
     /**
      * The draft saves itself as it is typed, so the wording is not an event;
      * what the log keeps is when a letter was issued, pulled back or cancelled.
+     *
+     * @return list<string>
      */
     public function activityIgnores(): array
     {
         return ['values', 'rendered_html', 'subject', 'recipient', 'project', 'signers', 'letter_date', 'issued_at', 'sequence', 'year'];
     }
 
+    /** @return array<string, string> */
     public function activityFieldLabels(): array
     {
         return [

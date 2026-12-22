@@ -5,6 +5,8 @@ import { ClientLedger } from '@/components/clients/client-ledger';
 import { ClientsTable } from '@/components/clients/clients-table';
 import type { ClientSort } from '@/components/clients/clients-table';
 import { ContentList } from '@/components/clients/content-list';
+import { DeletedClients } from '@/components/clients/deleted-clients';
+import type { DeletedClient } from '@/components/clients/deleted-clients';
 import { ShareList } from '@/components/clients/share-list';
 import { Panel } from '@/components/dashboard/panel';
 import { FilterSelect } from '@/components/filter-select';
@@ -63,6 +65,7 @@ type Filters = {
 };
 
 type Props = {
+    deletedClients: DeletedClient[];
     filters: Filters;
     period: Period;
     /** Active clients before any filter: decides which empty state shows. */
@@ -96,6 +99,7 @@ const DEFAULTS: Record<string, string> = {
 const addClient = leadsCreate({ query: { tahap: 'client' } });
 
 export default function Clients({
+    deletedClients,
     filters,
     period,
     total,
@@ -267,6 +271,9 @@ export default function Clients({
                     {/* The window sits up here, not in the toolbar: it scopes
                         the figures below as well as the list. */}
                     <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
+                        {can('leads') && deletedClients.length > 0 && (
+                            <DeletedClients clients={deletedClients} />
+                        )}
                         <PeriodFilter
                             period={period}
                             options={PERIODS}
@@ -516,7 +523,7 @@ export default function Clients({
                     open={confirming}
                     onOpenChange={setConfirming}
                     title={`Hapus ${doomed.length} client?`}
-                    description="Beserta catatan, lampiran, follow-up, riwayat tahap, dan draft suratnya. Penghapusan ini permanen dan tidak bisa dibatalkan."
+                    description="Client akan disembunyikan dari daftar, agenda, dan laporan. Seluruh data dan lampirannya bisa dipulihkan melalui menu Terhapus."
                     action={`Hapus ${doomed.length} client`}
                     busy={deleting}
                     destructive

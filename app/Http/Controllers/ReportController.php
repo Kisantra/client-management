@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\DayAgenda;
+use App\Support\LeadsReport;
 use App\Support\Report;
+use App\Support\ReportMetrics;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -29,7 +31,11 @@ class ReportController extends Controller
     {
         $report = $this->asked($request);
 
+        $content = $request->query('jenis') === 'konten';
+
         return Inertia::render('report', [
+            'kind' => $content ? 'konten' : 'leads',
+            'today' => DayAgenda::today()->toDateString(),
             'period' => $report->toArray(),
             'previous' => $report->previous()->toArray(),
             /* Each step is the query that opens the neighbouring period, so a
@@ -43,13 +49,17 @@ class ReportController extends Controller
                     ? null
                     : $report->shifted(1)->query(),
             ],
-            'summary' => $report->summary(),
-            'channels' => $report->byChannel(),
-            'owners' => $report->byOwner(),
-            'sources' => $report->leadSources(),
-            'top' => $report->topContent(),
-            'patterns' => $report->patterns(),
-            'generatedAt' => Report::shortDate(Carbon::now()),
+            ...ReportMetrics::forPeriod($report, $content),
+            ...($content ? [
+                'channels' => $report->byChannel(),
+                'owners' => $report->byOwner(),
+                'top' => $report->topContent(),
+                'patterns' => $report->patterns(),
+            ] : [
+                'sources' => $report->leadSources(),
+                ...LeadsReport::between($report->start->toImmutable(), $report->end->toImmutable())->breakdown(),
+            ]),
+            'generatedAt' => Report::shortDate(DayAgenda::today()),
         ]);
     }
 
@@ -71,6 +81,9 @@ class ReportController extends Controller
 
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
+            if ($out === false) {
+                throw new \RuntimeException('Ekspor laporan gagal dibuka.');
+            }
 
             /*
              | The byte order mark is not decoration: without it Excel reads a
@@ -97,16 +110,22 @@ class ReportController extends Controller
 
     private function asked(Request $request): Report
     {
-        if ($request->query('periode') === Report::CUSTOM) {
+        if (! $request->hasAny(['periode', 'pada', 'dari', 'sampai'])) {
+            $today = DayAgenda::today();
+
+            return Report::between($today->copy()->startOfMonth()->toDateString(), $today->toDateString());
+        }
+
+        if ($request->query('periode') === Report::CUSTOM || $request->hasAny(['dari', 'sampai'])) {
             return Report::between(
-                $request->query('dari') !== null ? (string) $request->query('dari') : null,
-                $request->query('sampai') !== null ? (string) $request->query('sampai') : null,
+                is_string($request->query('dari')) ? $request->query('dari') : null,
+                is_string($request->query('sampai')) ? $request->query('sampai') : null,
             );
         }
 
         return Report::make(
-            (string) $request->query('periode', Report::MONTHLY),
-            $request->query('pada') !== null ? (string) $request->query('pada') : null,
+            $request->query('periode') === Report::WEEKLY ? Report::WEEKLY : Report::MONTHLY,
+            is_string($request->query('pada')) ? $request->query('pada') : null,
         );
     }
 }

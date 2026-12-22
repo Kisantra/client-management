@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import type { Bell } from 'lucide-react';
 import { Mail, Search, X } from 'lucide-react';
 import { useState } from 'react';
@@ -6,13 +7,16 @@ import { NotificationBell } from '@/components/notification-bell';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { usePermissions } from '@/hooks/use-permissions';
 import type { BreadcrumbItem as BreadcrumbItemType } from '@/types';
+import type { SharedProps } from '@/types/shared';
 
 export function AppSidebarHeader({
     breadcrumbs = [],
 }: {
     breadcrumbs?: BreadcrumbItemType[];
 }) {
+    const { notifications } = usePage<SharedProps>().props;
     const can = usePermissions();
+    const searchable = can('leads', 'view') || can('content', 'view');
     const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
     return (
@@ -29,43 +33,49 @@ export function AppSidebarHeader({
                     <Breadcrumbs breadcrumbs={breadcrumbs} />
                 </div>
 
-                <SearchField className="ml-2 hidden min-w-0 flex-1 md:flex md:max-w-[21rem]" />
+                {searchable && (
+                    <SearchField className="ml-2 hidden min-w-0 flex-1 md:flex md:max-w-[21rem]" />
+                )}
 
                 <div className="ml-auto flex items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => setMobileSearchOpen((open) => !open)}
-                        aria-expanded={mobileSearchOpen}
-                        className="relative grid size-9 place-items-center rounded-md bg-neutral-soft text-secondary-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:hidden"
-                    >
-                        {mobileSearchOpen ? (
-                            <X
-                                className="size-[1.125rem]"
-                                strokeWidth={1.75}
-                                aria-hidden
-                            />
-                        ) : (
-                            <Search
-                                className="size-[1.125rem]"
-                                strokeWidth={1.75}
-                                aria-hidden
-                            />
-                        )}
-                        <span className="sr-only">
-                            {mobileSearchOpen
-                                ? 'Tutup pencarian'
-                                : 'Buka pencarian'}
-                        </span>
-                    </button>
+                    {searchable && (
+                        <button
+                            type="button"
+                            onClick={() => setMobileSearchOpen((open) => !open)}
+                            aria-expanded={mobileSearchOpen}
+                            className="relative grid size-9 place-items-center rounded-md bg-neutral-soft text-secondary-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:hidden"
+                        >
+                            {mobileSearchOpen ? (
+                                <X
+                                    className="size-[1.125rem]"
+                                    strokeWidth={1.75}
+                                    aria-hidden
+                                />
+                            ) : (
+                                <Search
+                                    className="size-[1.125rem]"
+                                    strokeWidth={1.75}
+                                    aria-hidden
+                                />
+                            )}
+                            <span className="sr-only">
+                                {mobileSearchOpen
+                                    ? 'Tutup pencarian'
+                                    : 'Buka pencarian'}
+                            </span>
+                        </button>
+                    )}
 
-                    <HeaderAction label="Pesan" icon={Mail} />
-                    {(can('content', 'view') || can('leads', 'view')) && (
-                        <NotificationBell />
+                    {notifications && (
+                        <HeaderAction label="Pesan" icon={Mail} />
+                    )}
+                    {notifications && (
+                        <NotificationBell latest={notifications} />
                     )}
                 </div>
             </header>
 
-            {mobileSearchOpen ? (
+            {searchable && mobileSearchOpen ? (
                 <div className="border-t border-sidebar-border/70 px-4 py-3 md:hidden">
                     <SearchField className="flex w-full" autoFocus />
                 </div>

@@ -36,7 +36,12 @@ class LeadClosureController extends Controller
             'reason.in' => 'Alasan itu tidak dikenal.',
         ]);
 
-        $lead->closeWithReason($validated['reason'], $validated['note'] ?? null, $validated['revisit_on'] ?? null);
+        $lead = DB::transaction(function () use ($lead, $validated) {
+            $lead = $lead->lockForChange('reason');
+            $lead->closeWithReason($validated['reason'], $validated['note'] ?? null, $validated['revisit_on'] ?? null);
+
+            return $lead;
+        });
 
         $this->toast(
             $lead->displayName().' ditutup',
@@ -82,13 +87,13 @@ class LeadClosureController extends Controller
                 'closed_note' => null,
                 'closed_at' => null,
                 'revisit_on' => null,
-                'stage_changed_at' => Carbon::today(),
+                'stage_changed_at' => DayAgenda::today(),
             ]);
 
             LeadStageEvent::create([
                 'lead_id' => $record->id,
                 'stage' => $record->stage,
-                'entered_at' => Carbon::today(),
+                'entered_at' => DayAgenda::today(),
             ]);
 
             // The only trace the closure leaves once its columns are cleared.

@@ -4,8 +4,11 @@ namespace App\Support;
 
 use App\Models\Content;
 use App\Models\ContentLink;
+use App\Models\InstagramPost;
+use App\Models\InstagramProfile;
 use App\Models\Lead;
-use App\Models\LeadStageEvent;
+use App\Models\TiktokPost;
+use App\Models\TiktokProfile;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -21,7 +24,7 @@ use Illuminate\Support\Str;
  * is a figure that will eventually disagree with itself, and a report whose
  * printout and spreadsheet say different numbers is worse than no report.
  *
- * Every figure is compared with the same stretch immediately before it — last
+ * Every figure is compared with the stretch immediately before it — last
  * month against this month, last week against this week. A count on its own
  * says what happened; a count beside the one before it says whether that is
  * normal, which is the only question anybody opens a report to ask.
@@ -56,9 +59,7 @@ class Report
     {
         $kind = $kind === self::WEEKLY ? self::WEEKLY : self::MONTHLY;
 
-        $anchor = $on !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $on) === 1
-            ? Carbon::parse($on)
-            : Carbon::today();
+        $anchor = self::date($on) ?? DayAgenda::today();
 
         return $kind === self::WEEKLY
             ? new self($kind, $anchor->copy()->startOfWeek(), $anchor->copy()->endOfWeek())
@@ -165,61 +166,7 @@ class Report
     /** Whether the period has finished, so the page can say a figure is partial. */
     public function isOpen(): bool
     {
-        return $this->end->isFuture();
-    }
-
-    /**
-     * The four figures the report opens with, each beside the one before it.
-     *
-     * @return array<int, array{key: string, label: string, value: int, was: int, note: string}>
-     */
-    public function summary(): array
-    {
-        $before = $this->previous();
-
-        /*
-         | The same figure over the six periods ending in this one, oldest
-         | first, for the small chart beside it. One comparison says whether
-         | this period moved; six say whether that movement is news or the
-         | ordinary wobble of a small team's calendar.
-         */
-        $recent = collect(range(-5, 0))->map(fn (int $by) => $this->shifted($by));
-        $series = fn (callable $count) => $recent->map(fn (self $period) => $count($period))->all();
-
-        return [
-            [
-                'key' => 'leads',
-                'label' => 'Lead masuk',
-                'value' => $this->leadsIn($this),
-                'was' => $this->leadsIn($before),
-                'note' => 'lead baru tercatat',
-                'series' => $series(fn (self $period) => $this->leadsIn($period)),
-            ],
-            [
-                'key' => 'clients',
-                'label' => 'Jadi client',
-                'value' => $this->becameClient($this),
-                'was' => $this->becameClient($before),
-                'note' => 'lead yang naik ke client pada periode ini',
-                'series' => $series(fn (self $period) => $this->becameClient($period)),
-            ],
-            [
-                'key' => 'published',
-                'label' => 'Konten tayang',
-                'value' => $this->published($this),
-                'was' => $this->published($before),
-                'note' => 'dari jadwal periode ini',
-                'series' => $series(fn (self $period) => $this->published($period)),
-            ],
-            [
-                'key' => 'late',
-                'label' => 'Konten telat',
-                'value' => $this->late($this),
-                'was' => $this->late($before),
-                'note' => 'lewat tanggal, belum tayang',
-                'series' => $series(fn (self $period) => $this->late($period)),
-            ],
-        ];
+        return $this->end->gte(DayAgenda::today());
     }
 
     /**
@@ -240,7 +187,7 @@ class Report
                 $rows[$channel] ??= ['planned' => 0, 'published' => 0, 'late' => 0];
                 $rows[$channel]['planned']++;
                 $rows[$channel]['published'] += $piece->isPublished() ? 1 : 0;
-                $rows[$channel]['late'] += $piece->isLate() ? 1 : 0;
+                $rows[$channel]['late'] += $this->isLate($piece) ? 1 : 0;
             }
         }
 
@@ -269,7 +216,7 @@ class Report
             $rows[$name] ??= ['planned' => 0, 'published' => 0, 'late' => 0];
             $rows[$name]['planned']++;
             $rows[$name]['published'] += $piece->isPublished() ? 1 : 0;
-            $rows[$name]['late'] += $piece->isLate() ? 1 : 0;
+            $rows[$name]['late'] += $this->isLate($piece) ? 1 : 0;
         }
 
         return collect($rows)
@@ -293,7 +240,7 @@ class Report
                 'key' => $channel,
                 'label' => Pipeline::channels()[$channel] ?? ContentPlan::channelLabel($channel),
                 'leads' => $group->count(),
-                'value' => (int) $group->sum('value'),
+                'value' => (int) $group->sum(fn (Lead $lead) => $lead->value),
                 /* Of the leads that came in during the period, how many are
                    client today. Not "converted within the period": a lead from
                    the first week can close in the third, and pretending
@@ -332,8 +279,11 @@ class Report
     {
         ['rows' => $ledger, 'platforms' => $accounts] = $this->ledger();
 
-        $found = $ledger
-            ->filter(fn (array $row) => $row['post']->posted_at->between($this->start, $this->end))
+        /** @var Collection<int, array{platform: string, post: InstagramPost|TiktokPost, typical: float}> $posts */
+        $posts = $ledger;
+
+        $found = $posts
+            ->filter(fn (array $row) => $row['post']->getAttribute('posted_at')->between($this->start, $this->end))
             ->values();
 
         $platforms = collect($accounts)
@@ -355,6 +305,7 @@ class Report
             ->keyBy('url');
 
         $leads = $links->isEmpty() ? collect() : Lead::query()
+            ->whereBetween('entered_at', [$this->start, $this->end])
             ->whereIn('content_id', $links->pluck('content_id')->unique())
             ->selectRaw('content_id, count(*) as total')
             ->groupBy('content_id')
@@ -362,7 +313,7 @@ class Report
 
         $posts = $found
             ->map(function (array $row) use ($links, $leads) {
-                /** @var Model $post */
+                /** @var InstagramPost|TiktokPost $post */
                 $post = $row['post'];
                 $link = $post->url ? $links->get($post->url) : null;
                 $interactions = $post->interactions();
@@ -382,7 +333,7 @@ class Report
                     ) ?: null,
                     'thumbnail' => $post->thumb(),
                     'format' => $post->format(),
-                    'postedAt' => $post->posted_at->toDateString(),
+                    'postedAt' => $post->getAttribute('posted_at')->toDateString(),
                     'likes' => (int) $post->likes,
                     'comments' => (int) $post->comments,
                     'plays' => $post->plays(),
@@ -440,6 +391,7 @@ class Report
 
             foreach (SocialPlatform::KEYS as $key) {
                 $platform = SocialPlatform::for($key);
+                /** @var InstagramProfile|TiktokProfile|null $profile */
                 $profile = $platform->profile();
 
                 if (! $profile) {
@@ -449,8 +401,9 @@ class Report
                 /* "Usually" is everything on record for the account, not just
                    this period: a month's own median would call half of any
                    month above average by definition. */
+                /** @var Collection<int, InstagramPost|TiktokPost> $all */
                 $all = $profile->posts()->get();
-                $typical = PerformanceReport::median($all->map(fn (Model $post) => $post->interactions()));
+                $typical = (float) $all->map(fn ($post) => $post->interactions())->median();
 
                 $platforms[] = [
                     'key' => $key,
@@ -482,7 +435,7 @@ class Report
                 'Channel' => implode(', ', $piece->channels ?: []),
                 'Status' => ContentPlan::label($piece->status),
                 'PJ' => (string) $piece->owner,
-                'Terlambat' => $piece->isLate() ? 'ya' : 'tidak',
+                'Terlambat' => $this->isLate($piece) ? 'ya' : 'tidak',
                 'Tayang pada' => $piece->published_at?->toDateString() ?? '',
                 'Tautan' => implode(' ', $piece->linkMap()),
             ])
@@ -537,7 +490,9 @@ class Report
         }
 
         try {
-            return Carbon::createFromFormat('Y-m-d', $value);
+            $date = Carbon::createFromFormat('!Y-m-d', $value);
+
+            return $date && $date->toDateString() === $value ? $date : null;
         } catch (\Throwable) {
             return null;
         }
@@ -547,6 +502,11 @@ class Report
     public static function shortDate(CarbonInterface $at): string
     {
         return $at->day.' '.self::SHORT_MONTHS[$at->month - 1].' '.$at->year;
+    }
+
+    private function isLate(Content $piece): bool
+    {
+        return ! $piece->isPublished() && $piece->scheduled_for->lt(DayAgenda::today());
     }
 
     /** @return Collection<int, Content> */
@@ -564,43 +524,5 @@ class Report
     private function leadsQuery(self $period)
     {
         return Lead::query()->whereBetween('entered_at', [$period->start, $period->end]);
-    }
-
-    private function leadsIn(self $period): int
-    {
-        return $this->leadsQuery($period)->count();
-    }
-
-    private function published(self $period): int
-    {
-        return Content::query()
-            ->whereBetween('scheduled_for', [$period->start, $period->end])
-            ->where('status', Content::PUBLISHED)
-            ->count();
-    }
-
-    private function late(self $period): int
-    {
-        return Content::query()
-            ->whereBetween('scheduled_for', [$period->start, $period->end])
-            ->where('status', '!=', Content::PUBLISHED)
-            ->whereDate('scheduled_for', '<', Carbon::today())
-            ->count();
-    }
-
-    /**
-     * Leads that reached client during the period.
-     *
-     * Read from the stage history rather than from the lead's stage today: a
-     * client won in July is not this month's work, and the lead row alone
-     * cannot tell you when it happened.
-     */
-    private function becameClient(self $period): int
-    {
-        return LeadStageEvent::query()
-            ->where('stage', 'client')
-            ->whereBetween('entered_at', [$period->start, $period->end])
-            ->distinct()
-            ->count('lead_id');
     }
 }

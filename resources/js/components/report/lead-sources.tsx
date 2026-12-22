@@ -6,10 +6,11 @@ import {
     ReportSection,
     Segmented,
     nf,
+    nf1,
 } from '@/components/report/report-section';
+import { amount as shortRupiah } from '@/components/report/report-trend';
 import { CHANNEL_LABELS } from '@/data/dashboard';
 import type { ChannelKey } from '@/data/dashboard';
-import { shortRupiah } from '@/data/leads';
 import { cn } from '@/lib/utils';
 
 export type LeadSource = {
@@ -41,8 +42,8 @@ const tone = (at: number) => RAMP[Math.min(at, RAMP.length - 1)];
 
 const isChannel = (key: string): key is ChannelKey => key in CHANNEL_LABELS;
 
-const SIZE = 184;
-const STROKE = 24;
+const SIZE = 140;
+const STROKE = 17;
 /* Room at the edge for the pointed-at slice to swell into. */
 const LIFT = 6;
 const RADIUS = (SIZE - STROKE - LIFT) / 2;
@@ -82,7 +83,7 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
     const total = rows.reduce((sum, row) => sum + read(row), 0);
     const leads = sources.reduce((sum, row) => sum + row.leads, 0);
     const clients = sources.reduce((sum, row) => sum + row.clients, 0);
-    const worth = sources.reduce((sum, row) => sum + row.value, 0);
+
     const focused = rows.find((row) => row.key === active) ?? null;
 
     const share = (value: number) =>
@@ -113,7 +114,7 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
     return (
         <ReportSection
             title="Asal lead"
-            description="Lead yang masuk pada periode ini, menurut channel asalnya."
+            description="Berdasarkan channel masuk"
             action={sources.length > 0 ? toggle : undefined}
         >
             {sources.length === 0 ? (
@@ -123,7 +124,7 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
                 </ReportEmpty>
             ) : (
                 <>
-                    <div className="my-auto flex flex-col items-center gap-6 py-2 sm:flex-row sm:items-center sm:gap-7">
+                    <div className="my-auto flex flex-col items-center gap-3 py-1 sm:flex-row sm:items-center sm:gap-3">
                         <figure
                             className="relative m-0 shrink-0"
                             style={{ width: SIZE, height: SIZE }}
@@ -196,7 +197,7 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
                                     {focused ? focused.label : 'Total'}
                                 </span>
                                 <span
-                                    className="mt-0.5 block text-2xl leading-none font-extrabold tracking-[-0.03em]"
+                                    className="mt-0.5 block text-lg leading-none font-extrabold tracking-[-0.03em]"
                                     data-numeric
                                 >
                                     {format(focused ? read(focused) : total)}
@@ -235,7 +236,7 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
                                             onFocus={() => setActive(row.key)}
                                             onBlur={() => setActive(null)}
                                             className={cn(
-                                                'grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none',
+                                                'grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 rounded-md px-1 py-1.5 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none',
                                                 lit
                                                     ? 'bg-neutral-soft'
                                                     : 'hover:bg-neutral-soft',
@@ -246,7 +247,7 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
                                         >
                                             <span
                                                 className={cn(
-                                                    'size-2.5 rounded-full',
+                                                    'size-2 rounded-full',
                                                     tone(at).fill,
                                                 )}
                                                 aria-hidden
@@ -295,13 +296,17 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
 
                     {/* The three sums a reader reaches for next, so nobody
                         adds up the legend by hand. */}
-                    <dl className="mt-5 grid grid-cols-3 gap-3 border-t border-border pt-4">
+                    <dl className="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-3">
                         <Fact label="Lead" value={nf.format(leads)} />
-                        <Fact label="Estimasi" value={shortRupiah(worth)} />
+                        <Fact
+                            label="Konversi"
+                            value={nf1.format((100 * clients) / leads) + '%'}
+                            hint="Persentase lead dari periode ini yang kini menjadi client aktif."
+                        />
                         <Fact
                             label="Kini client"
                             value={nf.format(clients)}
-                            hint="Dihitung per hari ini, bukan per periode."
+                            hint="Lead dari periode ini yang kini menjadi client aktif."
                         />
                     </dl>
                 </>

@@ -7,9 +7,9 @@ use App\Models\LeadFollowUp;
 use App\Models\User;
 use App\Notifications\FollowUpReminder;
 use App\Support\DayAgenda;
+use App\Support\ReminderDelivery;
 use App\Support\RolePermissions;
 use Illuminate\Console\Command;
-use Illuminate\Database\UniqueConstraintViolationException;
 
 class RemindFollowUps extends Command
 {
@@ -24,58 +24,57 @@ class RemindFollowUps extends Command
         $late = $today->copy()->subDays(config('followups.escalate_after_days'));
         $team = User::where('is_active', true)->get()
             ->filter(fn (User $user) => (RolePermissions::forUser($user)['leads'] ?? 'off') !== 'off')
-            ->keyBy('name');
+            ->keyBy('id');
         $managers = $team->where('access_role', 'manager');
 
-        // A date column can include midnight on SQLite. Match both representations.
-        $items = LeadFollowUp::query()->where('done', false)
+        // Catch up after downtime without sending yesterday's advance reminders.
+        LeadFollowUp::query()->where('done', false)
             ->where(fn ($query) => $query->whereDate('scheduled_for', $upcoming)
-                ->orWhereDate('scheduled_for', $late))
+                ->orWhereDate('scheduled_for', '<=', $late))
             ->whereRelation('lead', 'status', Lead::ACTIVE)
-            ->with('lead:id,company,entity,owner,status')->lazyById();
+            ->with('lead:id,company,entity,owner,owner_id,status')
+            ->chunkById(200, function ($items) use ($today, $upcoming, $team, $managers) {
+                $pending = [];
+                foreach ($items as $item) {
+                    $lead = $item->lead;
+                    if (! $lead || $lead->isClosed()) {
+                        continue;
+                    }
 
-        foreach ($items as $item) {
-            $lead = $item->lead;
-            if (! $lead || $lead->isClosed()) {
-                continue;
-            }
-            $date = $item->scheduled_for->toDateString();
-            $body = $lead->displayName().' · '.$item->via.' · '.$item->scheduled_for->format('d/m/Y');
-            if ($item->scheduled_for->isSameDay($upcoming)) {
-                $this->send($team->get($lead->owner), "owner/$item->id/$date", $lead, 'Pengingat follow-up', $body);
-            } else {
-                foreach ($managers as $manager) {
-                    $this->send($manager, "late/$item->id/$date", $lead, 'Follow-up terlambat '.config('followups.escalate_after_days').' hari',
-                        $body.' · PJ '.($lead->owner ?: 'belum ditentukan'));
+                    $date = $item->scheduled_for->toDateString();
+                    $body = $lead->displayName().' · '.$item->via.' · '.$item->scheduled_for->format('d/m/Y');
+                    if ($item->scheduled_for->isSameDay($upcoming)) {
+                        if ($owner = $team->get($lead->owner_id)) {
+                            $notice = new FollowUpReminder($owner->id, "owner/$item->id/$date", $lead->id, 'Pengingat follow-up', $body);
+                            $pending[$notice->id] = [$owner, $notice];
+                        }
+
+                        continue;
+                    }
+
+                    $days = (int) $item->scheduled_for->diffInDays($today);
+                    foreach ($managers as $manager) {
+                        $notice = new FollowUpReminder($manager->id, "late/$item->id/$date", $lead->id,
+                            "Follow-up terlambat $days hari", $body.' · PJ '.($lead->owner ?: 'belum ditentukan'));
+                        $pending[$notice->id] = [$manager, $notice];
+                    }
+                }
+
+                ReminderDelivery::send($pending);
+            });
+
+        Lead::dueForRevisit()->chunkById(200, function ($leads) use ($team) {
+            $pending = [];
+            foreach ($leads as $lead) {
+                if ($owner = $team->get($lead->owner_id)) {
+                    $notice = new FollowUpReminder($owner->id, "revisit/$lead->id/".$lead->revisit_on->toDateString(),
+                        $lead->id, 'Waktunya menghubungi kembali', $lead->displayName().' · Belum butuh sekarang');
+                    $pending[$notice->id] = [$owner, $notice];
                 }
             }
-        }
-
-        foreach (Lead::dueForRevisit()->whereDate('revisit_on', $today)->lazyById() as $lead) {
-            $this->send($team->get($lead->owner), "revisit/$lead->id/".$today->toDateString(), $lead,
-                'Waktunya menghubungi kembali', $lead->displayName().' · Belum butuh sekarang');
-        }
+            ReminderDelivery::send($pending);
+        });
 
         return self::SUCCESS;
-    }
-
-    private function send(?User $recipient, string $event, Lead $lead, string $title, string $body): void
-    {
-        if (! $recipient) {
-            return;
-        }
-
-        $notice = new FollowUpReminder($recipient->id, $event, $lead->id, $title, $body);
-        if ($recipient->notifications()->whereKey($notice->id)->exists()) {
-            return;
-        }
-
-        try {
-            $recipient->notify($notice);
-        } catch (UniqueConstraintViolationException $error) {
-            if (! $recipient->notifications()->whereKey($notice->id)->exists()) {
-                throw $error;
-            }
-        }
     }
 }

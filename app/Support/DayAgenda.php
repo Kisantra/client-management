@@ -36,7 +36,7 @@ final class DayAgenda
     }
 
     /** @return array<string, mixed> */
-    public static function forUser(Request $request, int $size = 5, bool $board = false, string $defaultScope = 'team'): array
+    public static function forUser(Request $request, int $size = 5, bool $board = false, string $defaultScope = 'team', ?int $focusTask = null): array
     {
         $user = $request->user();
         $now = Carbon::now(self::TIMEZONE);
@@ -90,6 +90,10 @@ final class DayAgenda
 
         $columns = $board ? self::board(clone $work, $request, $today) : null;
 
+        if ($focusTask !== null) {
+            $work->orderByRaw('case when id = ? then 0 else 1 end', [$focusTask]);
+        }
+
         match ($tab) {
             'late' => $work->where('done', 0)->where('due', '<', $today)->orderByDesc('due'),
             'upcoming' => $work->where('done', 0)->where('due', '>', $today)->orderBy('due'),
@@ -112,7 +116,8 @@ final class DayAgenda
             'counts' => $counts,
             'page' => $page,
             'last' => $last,
-            'members' => ! RolePermissions::visible('tasks') ? [] : User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'members' => ! RolePermissions::visible('tasks') ? [] : User::query()->where('is_active', true)
+                ->whereIn('access_role', RolePermissions::rolesWithAccess('tasks'))->orderBy('name')->get(['id', 'name']),
             'items' => $items->map(fn ($item) => self::row($item, $user)),
         ];
     }
@@ -195,15 +200,16 @@ final class DayAgenda
                 null as note, null as channels, null as entity, tasks.started_at, null as outcome");
 
         $content = DB::table('contents')
-            ->when($mine, fn ($q) => $q->where('owner', $mine->name))
+            ->when($mine, fn ($q) => $q->where('owner_id', $mine->id))
             ->selectRaw("'content', id, title, owner, date(scheduled_for), scheduled_time,
                 (status = ?), published_at, null, null, null, status, null, channels, null,
                 case when status in ('review', 'approved') then status_changed_at end, null", [Content::PUBLISHED]);
 
         $followUps = DB::table('lead_follow_ups as f')
             ->join('leads as l', 'l.id', '=', 'f.lead_id')
+            ->whereNull('l.deleted_at')
             ->where('l.status', Lead::ACTIVE)
-            ->when($mine, fn ($q) => $q->where('l.owner', $mine->name))
+            ->when($mine, fn ($q) => $q->where('l.owner_id', $mine->id))
             ->selectRaw("'followup', f.id, l.company, l.owner, date(f.scheduled_for), null,
                 f.done, coalesce(f.completed_at, f.updated_at), null, null, l.id, f.via, f.note, null, l.entity, f.started_at, f.outcome");
 

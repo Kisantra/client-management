@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasOwner;
 use App\Models\Concerns\RecordsActivity;
 use App\Support\ContentPlan;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,10 +16,16 @@ use Illuminate\Support\Carbon;
  * The chain this product exists for runs through here: a lead records which
  * piece brought it in, so a piece can say how many leads it produced and how
  * many of those became clients.
+ *
+ * @property list<string>|null $channels
+ * @property Carbon $scheduled_for
+ * @property Carbon|null $published_at
+ * @property Carbon $status_changed_at
+ * @property int|null $owner_id
  */
 class Content extends Model
 {
-    use RecordsActivity;
+    use HasOwner, RecordsActivity;
 
     public const PUBLISHED = 'published';
 
@@ -65,7 +72,7 @@ class Content extends Model
         return $this->hasMany(ContentStatusEvent::class)->orderBy('at')->orderBy('id');
     }
 
-    /** Reviewer notes, newest first: the open ones are the work. @return HasMany<ContentComment, $this> */
+    /** @return HasMany<ContentComment, $this> */
     public function comments(): HasMany
     {
         return $this->hasMany(ContentComment::class)->latest()->latest('id');
@@ -212,9 +219,9 @@ class Content extends Model
         return route('content.show', $this, false);
     }
 
-    /** Stamped by the status move that caused it, not set by hand. */
+    /** @return list<string> */
     public function activityIgnores(): array
     {
-        return ['status_changed_at'];
+        return ['owner_id', 'status_changed_at'];
     }
 }

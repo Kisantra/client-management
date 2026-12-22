@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\Letter;
+use App\Support\NotificationFeed;
 use App\Support\RolePermissions;
 use Closure;
 use Illuminate\Http\Request;
@@ -26,16 +27,24 @@ class AuthorizeCrmAction
 
     private function allows(Request $request): bool
     {
+        if ($request->routeIs('dashboard')) {
+            return true;
+        }
+        if ($request->user()->access_role === null) {
+            return false;
+        }
         if ($request->routeIs('team.permissions.update')) {
             return $request->user()->is_active && $request->user()->access_role === 'admin';
         }
-        if ($request->routeIs('dashboard', 'install.qr')) {
+        if ($request->routeIs('install.qr')) {
             return true;
         }
 
+        if ($request->routeIs('notifications.read-comments')) {
+            return RolePermissions::visible('content');
+        }
         if ($request->routeIs('notifications.*')) {
-            return RolePermissions::visible('content')
-                || (! $request->routeIs('notifications.read-comments') && RolePermissions::visible('leads'));
+            return NotificationFeed::categories($request->user()) !== [];
         }
 
         $prefix = explode('.', $request->route()->getName())[0];

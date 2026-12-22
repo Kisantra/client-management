@@ -11,6 +11,8 @@
 */
 
 return [
+    // Local development runs CRM reminders without fetching feeds or calling paid services.
+    'scheduled' => env('NEWS_SCHEDULED', true),
 
     /*
     | The searches, in Google News syntax: OR between alternatives, a minus in

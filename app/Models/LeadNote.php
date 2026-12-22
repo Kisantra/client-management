@@ -2,22 +2,19 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToLead;
 use App\Models\Concerns\RecordsActivity;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class LeadNote extends Model
 {
+    use BelongsToLead;
     use RecordsActivity;
 
     protected $guarded = [];
 
-    public function lead(): BelongsTo
-    {
-        return $this->belongsTo(Lead::class);
-    }
-
+    /** @return HasMany<LeadAttachment, $this> */
     public function attachments(): HasMany
     {
         return $this->hasMany(LeadAttachment::class);

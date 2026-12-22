@@ -39,6 +39,24 @@ final class LeadsReport
         return new self($from, $to);
     }
 
+    /** @return array{funnel: array<int, array<string, mixed>>, people: array<int, array<string, mixed>>} */
+    public function breakdown(): array
+    {
+        $leads = $this->arrived();
+
+        return [
+            'funnel' => $this->funnel($leads),
+            'people' => $leads->groupBy(fn (Lead $lead) => $lead->owner ?: 'Belum ada PJ')
+                ->map(fn (Collection $group, string $name) => [
+                    'name' => $name,
+                    'leads' => $group->count(),
+                    'clients' => $group->filter(fn (Lead $lead) => $this->reached($lead) >= Pipeline::index('client'))->count(),
+                    'closed' => $group->filter(fn (Lead $lead) => $lead->isClosed())->count(),
+                ])
+                ->sortByDesc('leads')->values()->all(),
+        ];
+    }
+
     /**
      * Everything Part I states, in the order it states it.
      *
@@ -70,7 +88,7 @@ final class LeadsReport
     {
         return Lead::query()
             ->with('stageEvents')
-            ->whereBetween('entered_at', [$this->from->toDateString(), $this->to->toDateString()])
+            ->whereBetween('entered_at', [$this->from->startOfDay(), $this->to->endOfDay()])
             ->get();
     }
 
@@ -115,8 +133,8 @@ final class LeadsReport
             'closed' => $closed->count(),
             'stillOpen' => $arrived->count() - $closed->count()
                 - $arrived->filter(fn (Lead $lead) => $lead->stage === 'client')->count(),
-            'value' => (int) $arrived->sum('value'),
-            'wonValue' => (int) $won->sum('value'),
+            'value' => (int) $arrived->sum(fn (Lead $lead) => $lead->value),
+            'wonValue' => (int) $won->sum(fn (Lead $lead) => $lead->value),
             'typicalValue' => PerformanceReport::median($arrived->pluck('value')),
             'conversion' => $arrived->isEmpty()
                 ? null
@@ -186,9 +204,9 @@ final class LeadsReport
                     'label' => $label,
                     'leads' => $group->count(),
                     'share' => $arrived->isEmpty() ? 0 : (int) round(($group->count() / $arrived->count()) * 100),
-                    'value' => (int) $group->sum('value'),
+                    'value' => (int) $group->sum(fn (Lead $lead) => $lead->value),
                     'clients' => $wins->count(),
-                    'wonValue' => (int) $wins->sum('value'),
+                    'wonValue' => (int) $wins->sum(fn (Lead $lead) => $lead->value),
                 ];
             })
             ->filter(fn (array $row) => $row['leads'] > 0 || $row['clients'] > 0)
@@ -248,7 +266,7 @@ final class LeadsReport
             })
             ->filter(fn (?int $days) => $days !== null && $days >= 0);
 
-        return $spans->isEmpty() ? null : round(PerformanceReport::median($spans), 1);
+        return $spans->isEmpty() ? null : round((float) $spans->median(), 1);
     }
 
     /**
@@ -274,10 +292,10 @@ final class LeadsReport
                 return [
                     'name' => $name,
                     'leads' => $group->count(),
-                    'value' => (int) $group->sum('value'),
+                    'value' => (int) $group->sum(fn (Lead $lead) => $lead->value),
                     'closed' => $closed->count(),
                     'clients' => $mine->count(),
-                    'wonValue' => (int) $mine->sum('value'),
+                    'wonValue' => (int) $mine->sum(fn (Lead $lead) => $lead->value),
                 ];
             })
             ->sortByDesc('leads')
@@ -323,7 +341,7 @@ final class LeadsReport
                 'label' => Pipeline::label((string) $stages->keys()->first()),
                 'count' => $stages->first(),
             ],
-            'lostValue' => (int) $closed->sum('value'),
+            'lostValue' => (int) $closed->sum(fn (Lead $lead) => $lead->value),
         ];
     }
 
@@ -389,7 +407,7 @@ final class LeadsReport
                 'year' => $at->year,
                 'arrived' => $group->count(),
                 'clients' => $wins->get($key, collect())->pluck('lead_id')->unique()->count(),
-                'value' => (int) $group->sum('value'),
+                'value' => (int) $group->sum(fn (Lead $lead) => $lead->value),
                 'partial' => $at->isSameMonth(CarbonImmutable::now()) && $this->to->isFuture(),
             ];
         }

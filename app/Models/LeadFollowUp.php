@@ -2,9 +2,9 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToLead;
 use App\Models\Concerns\RecordsActivity;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
@@ -14,6 +14,7 @@ use Illuminate\Support\Carbon;
  */
 class LeadFollowUp extends Model
 {
+    use BelongsToLead;
     use RecordsActivity;
 
     protected $guarded = [];
@@ -26,12 +27,6 @@ class LeadFollowUp extends Model
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];
-    }
-
-    /** @return BelongsTo<Lead, $this> */
-    public function lead(): BelongsTo
-    {
-        return $this->belongsTo(Lead::class);
     }
 
     public function outcomeLabel(): ?string

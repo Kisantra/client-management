@@ -71,7 +71,10 @@ export function FollowUps({ queue }: { queue: FollowUpQueue }) {
                 <WidgetHeading icon={MessagesSquare}>
                     Follow-up tim
                 </WidgetHeading>
-                <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                <div
+                    className="flex flex-wrap items-center gap-x-4 text-xs font-semibold"
+                    data-numeric
+                >
                     {(['late', 'today'] as const).map((tab) => {
                         const late = tab === 'late';
                         const count = late ? queue.overdue : queue.today;
@@ -82,16 +85,17 @@ export function FollowUps({ queue }: { queue: FollowUpQueue }) {
 
                         const label = `${count} ${late ? 'terlambat' : 'hari ini'}`;
                         const style = cn(
-                            'inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 @min-[24rem]:px-2',
-                            late
-                                ? 'bg-destructive-soft text-destructive'
-                                : 'bg-primary-soft text-primary-deep',
+                            'inline-flex min-h-8 items-center whitespace-nowrap',
+                            late ? 'text-destructive' : 'text-primary-deep',
                         );
 
                         return showTasks ? (
                             <Link
                                 key={tab}
-                                className={cn(style, 'hover:underline')}
+                                className={cn(
+                                    style,
+                                    'underline-offset-4 hover:underline focus-visible:underline',
+                                )}
                                 href={tasks({
                                     query: {
                                         agenda: tab,
@@ -102,10 +106,6 @@ export function FollowUps({ queue }: { queue: FollowUpQueue }) {
                                 })}
                             >
                                 {label}
-                                <ArrowUpRight
-                                    className="hidden size-3.5 @min-[24rem]:block"
-                                    aria-hidden
-                                />
                             </Link>
                         ) : (
                             <span key={tab} className={style}>

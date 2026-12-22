@@ -76,7 +76,7 @@ class HandoffDocumentController extends Controller
      */
     public function show(LeadAttachment $attachment): StreamedResponse
     {
-        abort_unless($attachment->lead->handoff()->exists(), 404);
+        abort_unless($attachment->lead?->handoff()->exists(), 404);
 
         $response = Attachments::inline($attachment);
 

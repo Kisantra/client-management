@@ -78,7 +78,7 @@ class Period
                 : self::from($default, null, null, $allowed, $default);
         }
 
-        $today = Carbon::today();
+        $today = DayAgenda::today();
 
         // Weeks run Monday to Sunday, the way the team's calendar draws them.
         [$start, $end] = match ($key) {

@@ -8,16 +8,19 @@ use App\Models\Lead;
 use App\Models\LeadStageEvent;
 use App\Models\Letter;
 use App\Models\LetterTemplate;
+use App\Notifications\LeadAssigned;
 use App\Support\Attachments;
 use App\Support\ContentPlan;
 use App\Support\Dates;
+use App\Support\DayAgenda;
+use App\Support\LeadHistory;
 use App\Support\Period;
 use App\Support\Pipeline;
 use App\Support\RolePermissions;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -49,9 +52,9 @@ class LeadController extends Controller
     public function index(Request $request): Response
     {
         $period = $this->entryPeriod($request);
-        // Staff have no elevated access role. This is a starting filter, not an access rule.
+        // Start staff on their own work. They can still select another team member.
         $user = $request->user();
-        $defaultPj = $user->access_role === null ? $user->name : 'semua';
+        $defaultPj = $user->access_role === 'staff' ? $user->name : 'semua';
         $filters = $this->filters($request, $defaultPj);
 
         // Only the explicit archive may query stopped leads.
@@ -66,7 +69,8 @@ class LeadController extends Controller
             $filters['tahap'] = 'semua';
         }
 
-        $unscoped = $this->matching($filters, $period);
+        $mine = $user->access_role === 'staff' && $filters['pj'] === $user->name;
+        $unscoped = $this->matching($filters, $period, $mine ? $user->id : null);
         $active = match ($filters['status']) {
             'mandek' => (clone $unscoped)->stalled(),
             'tanpa-follow-up' => (clone $unscoped)->withoutNextFollowUp(),
@@ -123,9 +127,10 @@ class LeadController extends Controller
         ]);
     }
 
-    public function store(LeadRequest $request)
+    public function store(LeadRequest $request): RedirectResponse
     {
         $saved = DB::transaction(function () use ($request) {
+            $request->checkDuplicates();
             $lead = Lead::create([
                 ...$request->columns(),
                 'stage_changed_at' => $request->date('entered_at'),
@@ -153,7 +158,7 @@ class LeadController extends Controller
                     'body' => $body,
                 ]);
 
-                Attachments::store($lead, $files, $note);
+                Attachments::store($lead, $files, $note, Pipeline::requirement($lead->stage) ? $lead->stage : null);
             }
 
             /* "Simpan & buat penawaran": the offer is drafted in the same
@@ -165,6 +170,7 @@ class LeadController extends Controller
         });
 
         [$lead, $letter] = $saved;
+        LeadAssigned::send($lead, $request->user());
 
         if ($letter !== null) {
             $this->toast(
@@ -189,7 +195,19 @@ class LeadController extends Controller
 
     public function show(Lead $lead): Response
     {
-        $lead->load(['stageEvents', 'notes.attachments', 'followUps', 'handoff']);
+        $lead->load([
+            'stageEvents', 'followUps', 'handoff',
+            'notes.attachments' => fn ($files) => $files->where('lead_id', $lead->id),
+            'attachments' => fn ($files) => $files->whereNull('lead_note_id'),
+        ]);
+        $letters = RolePermissions::visible('letters') ? $lead->letters()
+            ->with([
+                'template', 'creator',
+                'requestedDocuments' => fn ($items) => $items->whereNotNull('received_at')->with('receiver:id,name'),
+            ])
+            ->orderByDesc('letter_date')
+            ->orderByDesc('id')
+            ->get() : collect();
 
         return Inertia::render('lead-detail', [
             'lead' => [
@@ -212,13 +230,14 @@ class LeadController extends Controller
                 'contract' => $lead->contract(),
             ],
             'timeline' => $this->timeline($lead),
+            'history' => LeadHistory::forLead($lead, $letters),
             /* Where the client stands in Project Management, once it went
                over; null for a lead that was never signed. */
             'handoff' => $lead->handoff?->toPanel(),
             'notes' => $lead->notes->map(fn ($note) => [
                 'id' => $note->id,
                 'author' => $note->author,
-                'at' => $note->created_at->toDateString(),
+                'at' => $note->created_at?->copy()->setTimezone('Asia/Makassar')->toDateString(),
                 'body' => $note->body,
                 'files' => $note->attachments->map(Attachments::toArray(...))->all(),
             ])->all(),
@@ -235,13 +254,7 @@ class LeadController extends Controller
             ])->all(),
             /* What has been written to this lead on the letterhead, newest
                first, so the offer sent last week is one click from the record. */
-            'letters' => ! RolePermissions::visible('letters') ? [] : $lead->letters()
-                ->with(['template', 'lead', 'creator'])
-                ->orderByDesc('letter_date')
-                ->orderByDesc('id')
-                ->get()
-                ->map->toRow()
-                ->all(),
+            'letters' => $letters->map(fn ($letter) => $letter->setRelation('lead', $lead)->toRow())->all(),
         ]);
     }
 
@@ -280,21 +293,24 @@ class LeadController extends Controller
         ]);
     }
 
-    public function update(LeadRequest $request, Lead $lead)
+    public function update(LeadRequest $request, Lead $lead): RedirectResponse
     {
-        DB::transaction(function () use ($request, $lead) {
+        $lead = DB::transaction(function () use ($request, $lead) {
+            $lead = $lead->lockForChange('stage');
+            $request->checkDuplicates($lead);
             $moved = $request->input('stage') !== $lead->stage;
+            abort_if($moved && $lead->isClosed(), 409);
 
             $lead->update([
                 ...$request->columns(),
-                ...($moved ? ['stage_changed_at' => Carbon::today()] : []),
+                ...($moved ? ['stage_changed_at' => DayAgenda::today()] : []),
             ]);
 
             if ($moved) {
                 LeadStageEvent::create([
                     'lead_id' => $lead->id,
                     'stage' => $lead->stage,
-                    'entered_at' => Carbon::today(),
+                    'entered_at' => DayAgenda::today(),
                 ]);
             }
 
@@ -306,9 +322,15 @@ class LeadController extends Controller
                     'body' => '',
                 ]);
 
-                Attachments::store($lead, $files, $note);
+                Attachments::store($lead, $files, $note, $moved && Pipeline::requirement($lead->stage) ? $lead->stage : null);
             }
+
+            return $lead;
         });
+
+        if ($lead->wasChanged('owner')) {
+            LeadAssigned::send($lead, $request->user());
+        }
 
         $this->toast('Perubahan tersimpan', $lead->displayName().' sudah diperbarui.');
 
@@ -338,7 +360,7 @@ class LeadController extends Controller
         return collect(ContentPlan::channelKeys())
             ->mapWithKeys(fn (string $channel) => [
                 $channel => $published
-                    ->filter(fn (Content $content) => in_array($channel, $content->channels ?? [], true))
+                    ->filter(fn (Content $content) => in_array($channel, (array) $content->channels, true))
                     ->map(fn (Content $content) => ['id' => $content->id, 'title' => $content->title])
                     ->values()
                     ->all(),
@@ -346,7 +368,7 @@ class LeadController extends Controller
             ->all();
     }
 
-    /** The pipeline as this page shows it: every stage before a running client. */
+    /** @return list<array{key: string, label: string, stalledAfterDays: int}> */
     private function stages(): array
     {
         return array_values(array_filter(
@@ -365,7 +387,7 @@ class LeadController extends Controller
         if ($key === null && ($from || $to)) {
             $key = 'khusus';
             $from ??= min(Lead::min('entered_at') ?? $to, $to);
-            $to ??= Carbon::today()->toDateString();
+            $to ??= DayAgenda::today()->toDateString();
         }
 
         return Period::from($key, $from, $to, [...self::PERIODS, 'khusus'], 'bulan-ini');
@@ -408,11 +430,12 @@ class LeadController extends Controller
      * @param  array<string, mixed>  $filters
      * @return Builder<Lead>
      */
-    private function matching(array $filters, Period $period): Builder
+    private function matching(array $filters, Period $period, ?int $ownerId): Builder
     {
         return Lead::query()
             ->where('stage', '!=', Lead::GRADUATED)
-            ->when($filters['pj'] !== 'semua', fn (Builder $query) => $this->constrainGroup($query, 'owner', $filters['pj']))
+            ->when($ownerId, fn (Builder $query) => $query->where('owner_id', $ownerId))
+            ->when(! $ownerId && $filters['pj'] !== 'semua', fn (Builder $query) => $this->constrainGroup($query, 'owner', $filters['pj']))
             ->when($filters['channel'] !== 'semua', fn ($query) => $query->where('channel', $filters['channel']))
             ->when(! $period->isOpen(), fn ($query) => $query->whereBetween('entered_at', [
                 $period->from->toDateString(), $period->to->toDateTimeString(),
@@ -466,7 +489,7 @@ class LeadController extends Controller
         } else {
             $query->addSelect($column.' as group_key');
         }
-        $base = Lead::query()->fromSub($query, 'matches');
+        $base = Lead::query()->fromSub($query, 'leads');
         $groups = (clone $base)->toBase()
             ->selectRaw('group_key, count(*) as total, sum(value) as amount')
             ->groupBy('group_key')
@@ -538,7 +561,7 @@ class LeadController extends Controller
             'masuk' => $query->orderByDesc('entered_at')->orderByDesc('id'),
             // Default surfaces the problem first: stalled, then longest waiting.
             default => $query
-                ->orderByRaw('case when stalled_at < ? then 0 else 1 end', [Carbon::today()->toDateString()])
+                ->orderByRaw('case when stalled_at < ? then 0 else 1 end', [DayAgenda::today()->toDateString()])
                 ->orderBy('stage_changed_at'),
         };
     }
@@ -588,7 +611,7 @@ class LeadController extends Controller
             ->selectRaw('stage, count(*) as total, sum(value) as value, max(value) as highest')
             ->selectRaw('count(nullif(value, 0)) as estimated')
             ->selectRaw('sum(case when status = ? and stalled_at < ? then 1 else 0 end) as stalled', [
-                Lead::ACTIVE, Carbon::today()->toDateString(),
+                Lead::ACTIVE, DayAgenda::today()->toDateString(),
             ])
             ->selectRaw('sum(case when status = ? then 1 else 0 end) as active_count', [Lead::ACTIVE])
             ->selectRaw('sum(case when status = ? then value else 0 end) as active_value', [Lead::ACTIVE])
@@ -655,15 +678,17 @@ class LeadController extends Controller
      * Each step lasts until the next one starts; the one still open is measured
      * against today, so it keeps counting while nobody touches the record — or
      * against the day the lead closed, where the story ends.
+     *
+     * @return array<int, array{key: string, label: string, enteredAt: string, days: int, current: bool}>
      */
     private function timeline(Lead $lead): array
     {
         $events = $lead->stageEvents;
-        $today = $lead->closed_at ?? Carbon::today();
+        $today = $lead->closed_at ?? DayAgenda::today();
 
         return $events->map(function (LeadStageEvent $event, int $index) use ($events, $today) {
-            $next = $events[$index + 1] ?? null;
-            $ends = $next?->entered_at ?? $today;
+            $next = $events->get($index + 1);
+            $ends = $next->entered_at ?? $today;
 
             return [
                 'key' => $event->stage,

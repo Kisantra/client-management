@@ -74,6 +74,7 @@ export type TeamMember = {
     /** False for a name the work carries that has no sign-in yet. */
     hasAccount: boolean;
     assignable: boolean;
+    canOwnLead: boolean;
     /** Unfinished content they are holding. There is no capacity to measure
      *  it against yet, so the figure stands alone rather than inventing one. */
     active: number;
@@ -107,6 +108,11 @@ export type SharedProps = {
     } | null;
     /** Who may be put down as PJ, accounts first. */
     team: TeamMember[] | null;
-    notifications: (NotificationPage & { unread: number }) | null;
+    notifications:
+        | (NotificationPage & {
+              unread: number;
+              categories: Record<string, string>;
+          })
+        | null;
     [key: string]: unknown;
 };

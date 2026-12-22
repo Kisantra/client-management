@@ -5,7 +5,6 @@ namespace App\Models\Concerns;
 use App\Models\Activity;
 use App\Support\Pipeline;
 use BackedEnum;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
@@ -27,9 +26,9 @@ trait RecordsActivity
 {
     public static function bootRecordsActivity(): void
     {
-        static::created(fn (Model $model) => $model->writeActivity(Activity::CREATED));
-        static::updated(fn (Model $model) => $model->writeActivity(Activity::UPDATED));
-        static::deleted(fn (Model $model) => $model->writeActivity(Activity::DELETED));
+        static::created(fn (self $model) => $model->writeActivity(Activity::CREATED));
+        static::updated(fn (self $model) => $model->writeActivity(Activity::UPDATED));
+        static::deleted(fn (self $model) => $model->writeActivity(Activity::DELETED));
     }
 
     /** The word the log uses for this kind of record. Also its filter value. */
@@ -91,6 +90,7 @@ trait RecordsActivity
             'contract_months' => 'Durasi kontrak',
             'contract_start' => 'Mulai kontrak',
             'stage' => 'Tahap',
+            'deleted_at' => 'Tanggal penghapusan',
             'status' => 'Status',
             'owner' => 'Penanggung jawab',
             'author' => 'Penulis',

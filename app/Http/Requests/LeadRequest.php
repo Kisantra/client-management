@@ -2,12 +2,17 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Lead;
+use App\Support\DayAgenda;
+use App\Support\LeadDuplicates;
 use App\Support\Pipeline;
 use App\Support\RolePermissions;
 use App\Support\Team;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
 
 class LeadRequest extends FormRequest
 {
@@ -29,8 +34,10 @@ class LeadRequest extends FormRequest
         $this->merge(['services' => $services]);
     }
 
+    /** @return array<string, list<mixed>> */
     public function rules(): array
     {
+        /** @var Lead|null $lead */
         $lead = $this->route('lead');
         $catalog = Pipeline::serviceCatalog($lead?->serviceChoices() ?? []);
         $allowed = [...array_keys($catalog), ...array_merge(...array_values(Pipeline::serviceCatalog()))];
@@ -47,6 +54,7 @@ class LeadRequest extends FormRequest
             'phone' => ['nullable', 'string', 'max:40'],
             'email' => ['nullable', 'email', 'max:120'],
             'npwp' => ['nullable', 'string', 'max:30'],
+            'duplicate_confirmation' => ['nullable', 'string', 'max:64'],
 
             'address' => ['nullable', 'string', 'max:200'],
             'city' => ['nullable', 'string', 'max:80'],
@@ -58,7 +66,7 @@ class LeadRequest extends FormRequest
             'source' => ['nullable', 'string', 'max:120'],
             // The piece on the calendar the source names, when it is one.
             'content_id' => [Rule::excludeIf(! RolePermissions::visible('content')), 'nullable', 'integer', Rule::exists('contents', 'id')],
-            'entered_at' => ['required', 'date', 'before_or_equal:today'],
+            'entered_at' => ['required', 'date', 'before_or_equal:'.DayAgenda::today()->toDateString()],
 
             // Older forms submit one name. Do not allow arbitrary new categories through that path.
             'service' => ['required_without:services', 'prohibits:services', 'string', 'max:80', Rule::in($allowed)],
@@ -91,11 +99,10 @@ class LeadRequest extends FormRequest
             'contract_start' => ['nullable', 'date', 'required_with:contract_months'],
             'note' => ['nullable', 'string', 'max:2000'],
 
-            'stage' => ['required', Rule::in(Pipeline::keys())],
-            'owner' => ['nullable', 'string', 'max:80', Team::availableOwner($this->route('lead')?->owner)],
+            'stage' => ['required', 'string', Rule::in(Pipeline::keys())],
+            'owner' => ['nullable', 'string', 'max:80', Team::availableOwner('leads', $lead?->owner)],
 
-            'files' => ['nullable', 'array', 'max:10'],
-            'files.*' => ['file', 'max:10240', 'mimes:jpg,jpeg,png,webp,pdf'],
+            ...Pipeline::fileRules($this->input('stage'), $lead?->stage),
         ];
     }
 
@@ -123,16 +130,33 @@ class LeadRequest extends FormRequest
             'contract_months.min' => 'Durasi kontrak minimal 1 bulan.',
             'contract_months.max' => 'Durasi kontrak maksimal 120 bulan.',
             'contract_start.required_with' => 'Pilih tanggal mulai kontraknya.',
-            'files.*.max' => 'Ukuran berkas maksimal 10 MB.',
-            'files.*.mimes' => 'Berkas harus JPG, PNG, WebP, atau PDF.',
+            ...Pipeline::fileMessages($this->input('stage')),
         ];
     }
 
-    /** The lead's own columns, without the pieces that are stored elsewhere. */
+    /** Recheck at write time, even if the live lookup failed or has not finished. */
+    public function checkDuplicates(?Lead $editing = null): void
+    {
+        $result = LeadDuplicates::check($this->validated(), $editing);
+        if ($result['confirmation'] === null
+            || hash_equals($result['confirmation'], $this->validated('duplicate_confirmation') ?? '')) {
+            return;
+        }
+
+        if ($this->hasHeader('X-Inertia')) {
+            Inertia::flash('leadDuplicates', $result);
+        }
+
+        throw ValidationException::withMessages([
+            'duplicates' => 'Ada data yang sama. Periksa kemungkinan duplikat sebelum menyimpan.',
+        ]);
+    }
+
+    /** @return array<string, mixed> */
     public function columns(): array
     {
         return collect($this->validated())
-            ->except(['files', 'note', 'services'])
+            ->except(['files', 'note', 'services', 'duplicate_confirmation'])
             ->merge($this->serviceColumns())
             ->when($this->has('office_lat'), fn ($fields) => $fields->put('office_precision', $this->input('office_precision')))
             ->put('value', (int) $this->input('value', 0))
@@ -141,12 +165,13 @@ class LeadRequest extends FormRequest
             ->all();
     }
 
-    /** Keep the short service column as the single group key for lead totals. */
+    /** @return array<string, mixed> */
     private function serviceColumns(): array
     {
+        /** @var Lead|null $lead */
+        $lead = $this->route('lead');
         if (! $this->has('services')) {
             $name = $this->validated('service');
-            $lead = $this->route('lead');
             if ($lead && $lead->service === $name && $lead->service_choices) {
                 return [];
             }
@@ -155,9 +180,11 @@ class LeadRequest extends FormRequest
         }
 
         // Catalogue order makes the same combination one group regardless of click order.
-        $selected = collect($this->validated('services'))->keyBy('main');
+        /** @var list<array{main:string, subservices?:list<string>, custom?:list<string>}> $services */
+        $services = $this->validated('services');
+        $selected = collect($services)->keyBy('main');
         $choices = [];
-        $existing = $this->route('lead')?->serviceChoices() ?? [];
+        $existing = $lead?->serviceChoices() ?? [];
         foreach (Pipeline::serviceCatalog($existing) as $main => $options) {
             if ($selected->has($main)) {
                 $choices[$main] = [

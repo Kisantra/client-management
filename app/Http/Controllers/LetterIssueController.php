@@ -7,12 +7,13 @@ use App\Models\LeadAttachment;
 use App\Models\LeadStageEvent;
 use App\Models\Letter;
 use App\Support\Attachments;
+use App\Support\DayAgenda;
 use App\Support\LetterNumber;
 use App\Support\LetterPdf;
 use App\Support\LetterRenderer;
 use App\Support\Pipeline;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -27,7 +28,7 @@ use Illuminate\Support\Str;
  */
 class LetterIssueController extends Controller
 {
-    public function store(Request $request, Letter $letter)
+    public function store(Request $request, Letter $letter): RedirectResponse
     {
         if (! $letter->isDraft()) {
             $this->toast('Surat ini sudah '.mb_strtolower($letter->statusLabel()), null, 'warning');
@@ -68,7 +69,7 @@ class LetterIssueController extends Controller
         return back();
     }
 
-    public function destroy(Letter $letter)
+    public function destroy(Letter $letter): RedirectResponse
     {
         if (! $letter->isIssued()) {
             $this->toast('Hanya surat terbit yang bisa ditarik ke draft', null, 'warning');
@@ -100,14 +101,14 @@ class LetterIssueController extends Controller
         $lead = $letter->lead;
         $lead->update([
             'stage' => $target,
-            'stage_changed_at' => Carbon::today(),
-            'last_contact_at' => Carbon::today(),
+            'stage_changed_at' => DayAgenda::today(),
+            'last_contact_at' => DayAgenda::today(),
         ]);
 
         LeadStageEvent::create([
             'lead_id' => $lead->id,
             'stage' => $target,
-            'entered_at' => Carbon::today(),
+            'entered_at' => DayAgenda::today(),
         ]);
 
         $note = $lead->notes()->create([

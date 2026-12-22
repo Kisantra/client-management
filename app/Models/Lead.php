@@ -2,22 +2,37 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasOwner;
 use App\Models\Concerns\RecordsActivity;
 use App\Support\DayAgenda;
+use App\Support\LeadIdentity;
 use App\Support\Pipeline;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
+ * @property array<string, list<string>>|null $service_choices
+ * @property Carbon|null $last_contact_at
+ * @property Carbon $stalled_at
+ * @property-read bool $letters_numbered_exists
+ * @property int|null $owner_id
+ * @property Carbon|null $deleted_at
+ * @property Carbon|null $contract_ends_at
+ * @property Carbon $entered_at
+ * @property Carbon $stage_changed_at
+ * @property Carbon|null $closed_at
+ * @property Carbon|null $contract_start
  * @property Carbon|null $revisit_on
  */
 class Lead extends Model
 {
-    use RecordsActivity;
+    use HasOwner, RecordsActivity, SoftDeletes;
 
     /** Still being worked. */
     public const ACTIVE = 'aktif';
@@ -32,6 +47,8 @@ class Lead extends Model
     public const GRADUATED = 'client';
 
     protected $guarded = [];
+
+    protected $hidden = LeadIdentity::COLUMNS;
 
     protected function casts(): array
     {
@@ -61,11 +78,11 @@ class Lead extends Model
     protected static function booted(): void
     {
         static::saving(function (Lead $lead) {
-            $changed = $lead->stage_changed_at instanceof Carbon
-                ? $lead->stage_changed_at
-                : Carbon::parse($lead->stage_changed_at);
+            if (! $lead->exists || $lead->isDirty(['company', 'phone', 'email', 'npwp'])) {
+                $lead->forceFill(LeadIdentity::keys($lead->getAttributes()));
+            }
 
-            $lead->stalled_at = $changed->copy()->addDays(Pipeline::threshold($lead->stage));
+            $lead->stalled_at = Carbon::parse($lead->stage_changed_at)->addDays(Pipeline::threshold($lead->stage));
 
             // A twelve-month contract from 1 January runs through 31 December.
             $lead->contract_ends_at = $lead->contract_months && $lead->contract_start
@@ -106,11 +123,13 @@ class Lead extends Model
         return $this->belongsTo(Content::class);
     }
 
+    /** @return HasMany<LeadStageEvent, $this> */
     public function stageEvents(): HasMany
     {
         return $this->hasMany(LeadStageEvent::class)->orderBy('entered_at')->orderBy('id');
     }
 
+    /** @return HasMany<LeadNote, $this> */
     public function notes(): HasMany
     {
         return $this->hasMany(LeadNote::class)->latest('created_at')->latest('id');
@@ -128,6 +147,7 @@ class Lead extends Model
         return $this->hasMany(LeadAttachment::class);
     }
 
+    /** @return HasMany<Letter, $this> */
     public function letters(): HasMany
     {
         return $this->hasMany(Letter::class);
@@ -159,21 +179,34 @@ class Lead extends Model
      */
     public function daysInStage(): int
     {
-        $until = $this->closed_at ?? Carbon::today();
+        $until = $this->closed_at ?? DayAgenda::today();
 
         return (int) $this->stage_changed_at->startOfDay()->diffInDays($until);
     }
 
     public function daysSinceEntry(): int
     {
-        return (int) $this->entered_at->startOfDay()->diffInDays(Carbon::today());
+        return (int) $this->entered_at->startOfDay()->diffInDays(DayAgenda::today());
     }
 
     public function daysSinceContact(): int
     {
         return (int) ($this->last_contact_at ?? $this->entered_at)
             ->startOfDay()
-            ->diffInDays(Carbon::today());
+            ->diffInDays(DayAgenda::today());
+    }
+
+    /** Lock inside the write transaction, after validation against the route-bound lead. */
+    public function lockForChange(string $field): self
+    {
+        $current = self::lockForUpdate()->findOrFail($this->id);
+        if ($current->status !== $this->status || $current->stage !== $this->stage) {
+            throw ValidationException::withMessages([
+                $field => 'Status atau tahap lead sudah berubah. Muat ulang halaman untuk melihat perubahan terbaru.',
+            ]);
+        }
+
+        return $current;
     }
 
     public function isClosed(): bool
@@ -203,16 +236,15 @@ class Lead extends Model
             'start' => $this->contract_start->toDateString(),
             'end' => $this->contract_ends_at->toDateString(),
             // Negative once the term has run out.
-            'daysLeft' => (int) Carbon::today()->diffInDays($this->contract_ends_at, false),
+            'daysLeft' => (int) DayAgenda::today()->diffInDays($this->contract_ends_at, false),
         ];
     }
 
     /**
      * Why this lead may not be deleted, or null when it may.
      *
-     * A numbered letter is on the register for good, and deleting the lead
-     * would take the letter with it. A client Project Management is holding
-     * would be left there with nobody on this side to call it off. Reads the
+     * Keep the numbered register visible. A client held by Project Management
+     * must also remain reachable here until the handoff is withdrawn. Reads the
      * `letters_numbered_exists` and `handoff` the caller loaded.
      */
     public function deletionBlocker(): ?string
@@ -230,7 +262,10 @@ class Lead extends Model
         return null;
     }
 
-    /** @param  Builder<Lead>  $query */
+    /**
+     * @param  Builder<Lead>  $query
+     * @return Builder<Lead>
+     */
     public function scopeWithDeletionFacts(Builder $query): Builder
     {
         return $query
@@ -241,7 +276,7 @@ class Lead extends Model
     /** Only a lead someone is still meant to be working can be stalled. */
     public function isStalled(): bool
     {
-        return ! $this->isClosed() && $this->stalled_at->startOfDay()->lt(Carbon::today());
+        return ! $this->isClosed() && $this->stalled_at->startOfDay()->lt(DayAgenda::today());
     }
 
     public function closeWithReason(string $reason, ?string $note, ?string $revisitOn): void
@@ -275,21 +310,37 @@ class Lead extends Model
             ->whereDoesntHave('followUps', fn (Builder $pending) => $pending->where('done', false));
     }
 
+    /**
+     * @param  Builder<Lead>  $query
+     * @return Builder<Lead>
+     */
     public function scopeStalled(Builder $query): Builder
     {
-        return $query->active()->whereDate('stalled_at', '<', Carbon::today());
+        return $query->active()->whereDate('stalled_at', '<', DayAgenda::today());
     }
 
+    /**
+     * @param  Builder<Lead>  $query
+     * @return Builder<Lead>
+     */
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('status', self::ACTIVE);
     }
 
+    /**
+     * @param  Builder<Lead>  $query
+     * @return Builder<Lead>
+     */
     public function scopeClosed(Builder $query): Builder
     {
         return $query->where('status', self::CLOSED);
     }
 
+    /**
+     * @param  Builder<Lead>  $query
+     * @return Builder<Lead>
+     */
     public function scopeMatchingService(Builder $query, string $like): Builder
     {
         // MySQL compares the JSON column case-sensitively, even on a case-insensitive table.
@@ -302,6 +353,8 @@ class Lead extends Model
      *
      * Days and stalled are computed here rather than in the browser, so the
      * table, the board and the dashboard cannot disagree about the same lead.
+     *
+     * @return array<string, mixed>
      */
     public function toRow(): array
     {
@@ -356,9 +409,9 @@ class Lead extends Model
         return route('leads.show', $this, false);
     }
 
-    /** Dates the pipeline keeps in step by itself; nobody typed these. */
+    /** @return list<string> */
     public function activityIgnores(): array
     {
-        return ['stage_changed_at', 'stalled_at', 'contract_ends_at'];
+        return ['owner_id', 'stage_changed_at', 'stalled_at', 'contract_ends_at', ...LeadIdentity::COLUMNS];
     }
 }

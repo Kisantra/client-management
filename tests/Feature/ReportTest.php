@@ -141,6 +141,7 @@ it('gives every figure the six periods ending in this one, oldest first', functi
 
     $this->get(route('report', ['periode' => 'bulan', 'pada' => '2026-09-09']))
         ->assertInertia(fn ($page) => $page
+            ->where('historyLabels', ['April 2026', 'Mei 2026', 'Juni 2026', 'Juli 2026', 'Agustus 2026', 'September 2026'])
             ->where('summary.0.series', [1, 0, 0, 0, 1, 2])
             ->has('summary.3.series', 6)
         );
@@ -149,6 +150,8 @@ it('gives every figure the six periods ending in this one, oldest first', functi
     // and 10 August is four weeks back.
     $this->get(route('report', ['periode' => 'minggu', 'pada' => '2026-09-09']))
         ->assertInertia(fn ($page) => $page
+            ->where('historyLabels.4', '31 Agustus–6 September 2026')
+            ->where('historyLabels.5', '7–13 September 2026')
             ->where('summary.0.series', [0, 1, 0, 0, 2, 0])
         );
 });
@@ -180,7 +183,7 @@ it('counts a piece on two channels in both of them', function () {
     scheduled(['channels' => ['instagram', 'linkedin'], 'scheduled_for' => '2026-09-10']);
     scheduled(['channels' => ['instagram'], 'scheduled_for' => '2026-09-11']);
 
-    $this->get(route('report', ['periode' => 'bulan', 'pada' => '2026-09-09']))
+    $this->get(route('report', ['jenis' => 'konten', 'periode' => 'bulan', 'pada' => '2026-09-09']))
         ->assertInertia(fn ($page) => $page
             ->has('channels', 2)
             ->where('channels.0.key', 'instagram')
@@ -195,7 +198,7 @@ it('separates what went out from what slipped, per person', function () {
     scheduled(['owner' => 'Sari', 'scheduled_for' => '2026-09-02']); // past, not out
     scheduled(['owner' => 'Dimas', 'scheduled_for' => '2026-09-30']); // still ahead
 
-    $this->get(route('report', ['periode' => 'bulan', 'pada' => '2026-09-09']))
+    $this->get(route('report', ['jenis' => 'konten', 'periode' => 'bulan', 'pada' => '2026-09-09']))
         ->assertInertia(fn ($page) => $page
             ->where('owners.0.name', 'Sari')
             ->where('owners.0.planned', 2)
@@ -244,7 +247,7 @@ it('ranks the period\'s posts by how far each rose above its own account', funct
     arrived(['content_id' => $piece->id]);
     arrived(['content_id' => $piece->id]);
 
-    $this->get(route('report', ['periode' => 'bulan', 'pada' => '2026-09-09']))
+    $this->get(route('report', ['jenis' => 'konten', 'periode' => 'bulan', 'pada' => '2026-09-09']))
         ->assertInertia(fn ($page) => $page
             ->has('top.posts', 3)
             ->where('top.posts.0.id', 'instagram:REEL1')
@@ -291,7 +294,7 @@ it('says which kinds of content earn more than their account usually does', func
     $piece = scheduled(['type' => 'short_video', 'pillar' => 'tips', 'status' => 'published']);
     $piece->links()->create(['channel' => 'instagram', 'url' => $reel->url]);
 
-    $this->get(route('report', ['periode' => 'bulan', 'pada' => '2026-09-09']))
+    $this->get(route('report', ['jenis' => 'konten', 'periode' => 'bulan', 'pada' => '2026-09-09']))
         ->assertInertia(fn ($page) => $page
             ->where('patterns.baseline.0.typical', 10)
             ->where('patterns.all.posts', 9)
@@ -333,7 +336,7 @@ it('says which kinds of content earn more than their account usually does', func
 });
 
 it('ranks nothing when Performa follows no account yet', function () {
-    $this->get(route('report', ['periode' => 'bulan', 'pada' => '2026-09-09']))
+    $this->get(route('report', ['jenis' => 'konten', 'periode' => 'bulan', 'pada' => '2026-09-09']))
         ->assertInertia(fn ($page) => $page
             ->where('top.posts', [])
             ->where('top.platforms', [])
@@ -421,6 +424,8 @@ it('reports a custom range against the same number of days before it', function 
             ->where('period.days', 20)
             ->where('period.query', ['periode' => 'khusus', 'dari' => '2026-08-01', 'sampai' => '2026-08-20'])
             ->where('previous.label', '12–31 Juli 2026')
+            ->where('historyLabels.4', '12–31 Juli 2026')
+            ->where('historyLabels.5', '1–20 Agustus 2026')
             ->where('summary.0.value', 2)
             ->where('summary.0.was', 1)
             ->has('summary.0.series', 6)
@@ -452,4 +457,68 @@ it('falls back to the month when a custom range will not read', function () {
                 ->where('period.label', 'September 2026')
             );
     }
+});
+
+it('opens Leads month to date in WITA and counts each deal once in the trend', function () {
+    Carbon::setTestNow('2026-09-10 16:05:00 UTC');
+    $older = arrived(['entered_at' => '2026-08-31']);
+    $lead = arrived(['entered_at' => '2026-09-11']);
+    arrived(['entered_at' => '2026-09-11', 'channel' => 'web', 'value' => 3000000]);
+    arrived(['entered_at' => '2026-09-12']);
+    $lead->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-10']);
+    $lead->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-11']);
+    $older->stageEvents()->create(['stage' => 'client', 'entered_at' => '2026-09-11']);
+    $this->get(route('report'))->assertInertia(fn ($page) => $page
+        ->where('kind', 'leads')->missing('channels')->missing('patterns')
+        ->where('period.start', '2026-09-01')->where('period.end', '2026-09-11')
+        ->where('previous.start', '2026-08-21')->where('previous.end', '2026-08-31')
+        ->where('summary.0.value', 2)->where('summary.0.was', 1)
+        ->where('summary.1.value', 1)->where('summary.2.value', 1)
+        ->where('summary.3.value', 13000000)->where('funnel.0.count', 2)
+        ->has('trend.current', 11)->where('trend.current.0.leads', 0)
+        ->where('trend.current.9.deals', 1)->where('trend.current.10.deals', 0)
+        ->where('trend.current.10.clients', 1)->where('trend.current.10.leads', 2)
+        ->where('trend.current.10.value', 13000000));
+});
+
+it('uses scheduled dates for the content chart and counts a multi-channel piece once', function () {
+    scheduled(['scheduled_for' => '2026-09-08', 'channels' => ['instagram', 'tiktok']]);
+    scheduled(['scheduled_for' => '2026-09-08', 'status' => 'published']);
+    scheduled(['scheduled_for' => '2026-09-09']);
+    scheduled(['scheduled_for' => '2026-09-10']);
+    $this->get(route('report', ['jenis' => 'konten', 'dari' => '2026-09-08', 'sampai' => '2026-09-09']))
+        ->assertInertia(fn ($page) => $page->where('kind', 'konten')->missing('sources')->missing('funnel')
+            ->where('summary.0.value', 3)->where('summary.1.value', 1)
+            ->where('summary.2.value', 1)->where('summary.3.value', 1)
+            ->has('trend.current', 2)->where('trend.current.0.planned', 2)
+            ->where('trend.current.1.upcoming', 1)->where('channels.0.planned', 3)
+            ->where('channels.1.planned', 1)->where('owners.0.late', 1));
+});
+
+it('bounds wide charts and accepts an inclusive single day', function () {
+    arrived(['entered_at' => '2026-09-09']);
+    $this->get(route('report', ['dari' => '2026-09-09', 'sampai' => '2026-09-09']))
+        ->assertInertia(fn ($page) => $page->has('trend.current', 1)->where('trend.current.0.leads', 1));
+    $this->get(route('report', ['dari' => '2025-01-01', 'sampai' => '2026-09-09']))
+        ->assertInertia(fn ($page) => $page->where('trend.current', fn ($rows) => count($rows) <= 24 && collect($rows)->sum('leads') === 1 && collect($rows)->last()['to'] === '2026-09-09'));
+    expect(Report::between('2026-02-30', '2026-03-06')->kind)->toBe('bulan');
+});
+
+it('keeps the six content totals aligned with the date labels and the previous period across New Year', function () {
+    Carbon::setTestNow('2027-01-10 09:00:00');
+    foreach (['2026-12-30', '2026-12-31', '2027-01-01'] as $day) {
+        scheduled(['scheduled_for' => $day]);
+    }
+    scheduled(['scheduled_for' => '2027-01-02', 'status' => 'published', 'channels' => ['instagram', 'tiktok']]);
+
+    $this->get(route('report', ['jenis' => 'konten', 'dari' => '2027-01-01', 'sampai' => '2027-01-02']))
+        ->assertInertia(fn ($page) => $page
+            ->has('historyLabels', 6)
+            ->where('historyLabels.4', '30–31 Desember 2026')
+            ->where('historyLabels.5', '1–2 Januari 2027')
+            ->where('summary.0.series', [0, 0, 0, 0, 2, 2])
+            ->where('summary.1.series', [0, 0, 0, 0, 0, 1])
+            ->where('summary.3.series', [0, 0, 0, 0, 2, 1])
+            ->where('summary.3.was', 2)
+            ->where('summary.3.value', 1));
 });

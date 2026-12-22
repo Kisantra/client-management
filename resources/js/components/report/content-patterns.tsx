@@ -126,7 +126,7 @@ const isBelow = (lift: number) => lift <= 0.95;
  * and where to link more, instead of drawing a confident chart out of one.
  */
 export function ContentPatterns({ data }: { data: PatternsData }) {
-    const [scope, setScope] = useState<'all' | 'period'>('all');
+    const [scope, setScope] = useState<'all' | 'period'>('period');
     const [dimensionKey, setDimensionKey] = useState<DimensionKey>('format');
     const [picked, setPicked] = useState<string | null>(null);
 
@@ -215,10 +215,8 @@ export function ContentPatterns({ data }: { data: PatternsData }) {
                 />
             }
         >
-            {/* The six ways to slice the posts. Scrolls sideways on a phone
-                rather than wrapping into a second row of tabs. */}
-            <div className="scroll-slim -mx-1 overflow-x-auto px-1 pb-1">
-                <div className="flex w-max gap-1.5">
+            <div className="pb-1">
+                <div className="flex flex-wrap gap-1.5">
                     {breakdown.dimensions.map((item) => {
                         const Icon = ICON[item.key];
                         const on = item.key === dimension.key;
@@ -230,7 +228,7 @@ export function ContentPatterns({ data }: { data: PatternsData }) {
                                 aria-pressed={on}
                                 onClick={() => choose(item.key)}
                                 className={cn(
-                                    'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold transition-[color,background-color,border-color] duration-200 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none',
+                                    'inline-flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-bold transition-[color,background-color,border-color] duration-200 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none',
                                     on
                                         ? 'border-primary bg-primary text-primary-foreground'
                                         : 'border-border bg-card text-secondary-foreground hover:border-primary/35 hover:text-primary-deep',
@@ -341,12 +339,18 @@ export function ContentPatterns({ data }: { data: PatternsData }) {
                         >
                             <span />
                             <span className="relative h-4">
-                                <span className="absolute left-0">0×</span>
+                                <span className="absolute left-0 max-sm:hidden">
+                                    0×
+                                </span>
                                 <span
                                     className="absolute -translate-x-1/2 font-extrabold whitespace-nowrap text-foreground"
                                     style={{ left: `${100 / scale}%` }}
                                 >
-                                    1× biasanya
+                                    1×
+                                    <span className="hidden sm:inline">
+                                        {' '}
+                                        biasanya
+                                    </span>
                                 </span>
                                 <span className="absolute right-0" data-numeric>
                                     {nf1.format(scale)}×

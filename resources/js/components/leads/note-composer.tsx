@@ -8,7 +8,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { store as storeNote } from '@/routes/leads/notes';
 
-export function NoteComposer({ leadId }: { leadId: number }) {
+export function NoteComposer({
+    leadId,
+    onSaved,
+}: {
+    leadId: number;
+    onSaved: () => void;
+}) {
     const [body, setBody] = useState('');
     const [files, setFiles] = useState<Attachment[]>([]);
     const [saving, setSaving] = useState(false);
@@ -40,6 +46,7 @@ export function NoteComposer({ leadId }: { leadId: number }) {
                 onSuccess: () => {
                     setBody('');
                     picker.clear();
+                    onSaved();
                 },
                 onError: (errors) =>
                     setFailed(

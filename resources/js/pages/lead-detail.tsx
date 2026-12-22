@@ -19,7 +19,8 @@ import { CloseLeadDialog } from '@/components/leads/close-lead-dialog';
 import { FollowUpDialog } from '@/components/leads/followup-dialog';
 import { FollowUpResultDialog } from '@/components/leads/followup-result-dialog';
 import { HandoffPanel } from '@/components/leads/handoff-panel';
-import { LeadNotes } from '@/components/leads/lead-notes';
+import { LeadHistory } from '@/components/leads/lead-history';
+import type { HistoryEvent } from '@/components/leads/lead-history';
 import { OfficeMap } from '@/components/leads/office-map';
 import { STAGE_DOT } from '@/components/leads/stage-mark';
 import { StageMoveDialog } from '@/components/leads/stage-move-dialog';
@@ -67,6 +68,7 @@ import { create as letterCreate, show as letterShow } from '@/routes/letters';
 type Props = {
     lead: LeadDetail;
     timeline: StageStep[];
+    history: HistoryEvent[];
     /** Where the client stands in Project Management, once it went over. */
     handoff: Handoff | null;
     notes: LeadNote[];
@@ -78,6 +80,7 @@ type Props = {
 export default function LeadDetailPage({
     lead,
     timeline,
+    history,
     handoff,
     notes,
     followUps,
@@ -98,9 +101,7 @@ export default function LeadDetailPage({
     const signed = !closed && SIGNED_STAGES.includes(lead.stage);
     /** Won and still running: the Client page is home now, not the board. */
     const isClient = !closed && lead.stage === 'client';
-    const nextFollowUp = closed
-        ? undefined
-        : followUps.find((item) => !item.done);
+    const pending = closed ? [] : followUps.filter((item) => !item.done);
 
     const reopen = () => {
         setReopening(true);
@@ -228,58 +229,20 @@ export default function LeadDetailPage({
                 </div>
 
                 <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr] xl:items-start">
-                    <div className="flex min-w-0 flex-col gap-5">
-                        <Panel
-                            title="Perjalanan"
-                            description="Berapa lama lead ini berhenti di tiap tahap sejak masuk."
-                        >
-                            <Timeline
-                                steps={timeline}
-                                stalled={lead.stalled}
-                                threshold={lead.threshold}
-                                closed={closed}
-                            />
-                        </Panel>
-
-                        <Panel
-                            title="Follow-up"
-                            description="Kontak terjadwal di sela tahap, tanpa memindahkan lead."
-                        >
-                            <FollowUpList
-                                items={followUps}
+                    <div key={lead.id} className="flex min-w-0 flex-col gap-5">
+                        {pending.length > 0 && (
+                            <PendingFollowUps
+                                items={pending}
                                 company={lead.company}
                                 leadId={lead.id}
-                                closed={closed}
                             />
-
-                            {closed ? (
-                                <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-                                    Lead ini sudah ditutup, jadi tidak ada
-                                    follow-up baru. Buka lagi kalau mau
-                                    dilanjutkan.
-                                </p>
-                            ) : (
-                                can('leads') && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setFollowUpOpen(true)}
-                                        className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-primary-soft px-3 py-2 text-[0.8438rem] font-bold text-primary-deep transition-colors hover:bg-accent"
-                                    >
-                                        <Plus
-                                            className="size-3.5"
-                                            strokeWidth={2.5}
-                                            aria-hidden
-                                        />
-                                        Jadwalkan follow-up
-                                    </button>
-                                )
-                            )}
-                        </Panel>
-
-                        <LeadNotes
-                            key={lead.id}
-                            leadId={lead.id}
+                        )}
+                        <LeadHistory
+                            lead={lead}
+                            events={history}
+                            steps={timeline}
                             notes={notes}
+                            followUps={followUps}
                         />
 
                         <Panel
@@ -404,9 +367,9 @@ export default function LeadDetailPage({
                         <Panel
                             title="Status"
                             description="Posisi sekarang dan batas wajar tahapnya."
-                            className="-order-1 xl:order-none"
+                            className="-order-1 p-4 sm:p-5 xl:order-none"
                         >
-                            <dl className="flex flex-col gap-3.5 text-[0.8438rem]">
+                            <dl className="flex flex-col gap-2.5 text-[0.8438rem] xl:gap-3.5">
                                 <Row label="Di tahap ini">
                                     <span
                                         className={cn(
@@ -420,13 +383,13 @@ export default function LeadDetailPage({
                                             : `${lead.daysInStage} / ${lead.threshold} hari`}
                                     </span>
                                 </Row>
-                                <Row label="Follow-up berikutnya">
-                                    {closed
-                                        ? 'Tidak ada'
-                                        : nextFollowUp
-                                          ? `${longDate(nextFollowUp.at)} · ${nextFollowUp.via}`
-                                          : 'Belum dijadwalkan'}
-                                </Row>
+                                {!closed &&
+                                    pending.length === 0 &&
+                                    !isClient && (
+                                        <Row label="Follow-up berikutnya">
+                                            Belum dijadwalkan
+                                        </Row>
+                                    )}
                                 {/* A running client is under contract, so
                                     nobody chases it for a last contact. */}
                                 {lead.stage === 'client' ? null : (
@@ -712,31 +675,65 @@ function handoverRows(lead: LeadDetail) {
     ];
 }
 
-function FollowUpList({
+function PendingFollowUps({
     company,
     items,
     leadId,
-    closed,
 }: {
     company: string;
     items: FollowUp[];
     leadId: number;
-    closed: boolean;
 }) {
     const can = usePermissions();
-
     const [recording, setRecording] = useState<FollowUp | null>(null);
-
-    if (items.length === 0) {
-        return (
-            <p className="rounded-lg border border-dashed border-border bg-neutral-soft/60 px-3 py-6 text-center text-xs text-muted-foreground">
-                Belum ada follow-up terjadwal.
-            </p>
-        );
-    }
+    const [expanded, setExpanded] = useState(false);
 
     return (
-        <>
+        <section
+            aria-label="Follow-up berikutnya"
+            className="rounded-xl border border-border bg-card p-4 shadow-lift sm:px-5"
+        >
+            <h2 className="flex items-center gap-2 text-sm font-extrabold">
+                <CalendarClock className="size-4 text-primary" aria-hidden />
+                Follow-up berikutnya
+            </h2>
+            <ul className="divide-y divide-border">
+                {(expanded ? items : items.slice(0, 1)).map((item) => (
+                    <li
+                        key={item.id}
+                        className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 last:pb-0"
+                    >
+                        <div className="min-w-0 flex-1 basis-52">
+                            <p className="text-[0.8438rem] font-bold text-primary-deep">
+                                {longDate(item.at)} · {item.via}
+                            </p>
+                            <p className="mt-1 text-[0.8438rem] leading-relaxed wrap-anywhere text-secondary-foreground">
+                                {item.note}
+                            </p>
+                        </div>
+                        {can('leads') && (
+                            <Button
+                                size="sm"
+                                onClick={() => setRecording(item)}
+                            >
+                                Catat hasil
+                            </Button>
+                        )}
+                    </li>
+                ))}
+            </ul>
+            {items.length > 1 && (
+                <button
+                    type="button"
+                    className="mt-2 py-1.5 text-xs font-bold text-primary-deep hover:underline"
+                    aria-expanded={expanded}
+                    onClick={() => setExpanded(!expanded)}
+                >
+                    {expanded
+                        ? 'Tampilkan lebih sedikit'
+                        : 'Lihat ' + (items.length - 1) + ' jadwal lainnya'}
+                </button>
+            )}
             {recording && (
                 <FollowUpResultDialog
                     leadId={leadId}
@@ -747,181 +744,7 @@ function FollowUpList({
                     onClose={() => setRecording(null)}
                 />
             )}
-            <ul className="flex flex-col gap-3">
-                {items.map((item) => (
-                    <li
-                        key={item.id}
-                        /* The action sits beside the text where there is room and
-                       drops under it on a phone, instead of pinching the note. */
-                        className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 sm:grid-cols-[auto_1fr_auto] sm:items-start"
-                    >
-                        <span
-                            className={cn(
-                                'mt-0.5 grid size-7 shrink-0 place-items-center rounded-md',
-                                item.done
-                                    ? 'bg-neutral-soft text-muted-foreground'
-                                    : 'bg-primary-soft text-primary-deep',
-                            )}
-                            aria-hidden
-                        >
-                            {item.done ? (
-                                <Check className="size-3.5" strokeWidth={2.5} />
-                            ) : (
-                                <CalendarClock
-                                    className="size-3.5"
-                                    strokeWidth={2}
-                                />
-                            )}
-                        </span>
-
-                        <span className="min-w-0">
-                            <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                                <span
-                                    className={cn(
-                                        'text-[0.8438rem] font-bold',
-                                        item.done && 'text-muted-foreground',
-                                    )}
-                                >
-                                    {longDate(item.at)}
-                                </span>
-                                <span className="text-xs text-muted-foreground">
-                                    {item.via}
-                                </span>
-                                {item.done ? null : (
-                                    <span
-                                        className={cn(
-                                            'rounded-full px-2 py-0.5 text-[0.6875rem] font-extrabold',
-                                            closed
-                                                ? 'bg-neutral-soft text-muted-foreground'
-                                                : 'bg-primary-soft text-primary-deep',
-                                        )}
-                                    >
-                                        {closed ? 'Batal' : 'Terjadwal'}
-                                    </span>
-                                )}
-                            </span>
-                            <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-                                {item.note}
-                            </span>
-                            {item.done && item.outcome && (
-                                <span className="mt-1.5 block text-xs leading-relaxed wrap-anywhere">
-                                    <strong className="text-primary-deep">
-                                        {item.outcome}
-                                    </strong>
-                                    {item.resultNote && (
-                                        <span className="block whitespace-pre-wrap">
-                                            {item.resultNote}
-                                        </span>
-                                    )}
-                                    <span className="block text-muted-foreground">
-                                        {item.completedBy} ·{' '}
-                                        {item.completedOn &&
-                                            longDate(item.completedOn)}
-                                    </span>
-                                </span>
-                            )}
-                        </span>
-
-                        {item.done || closed || !can('leads') ? null : (
-                            <button
-                                type="button"
-                                onClick={() => setRecording(item)}
-                                className="col-start-2 justify-self-start rounded-md bg-neutral-soft px-2.5 py-1.5 text-xs font-bold text-secondary-foreground transition-colors hover:bg-primary-soft hover:text-primary-deep sm:col-start-3 sm:justify-self-end"
-                            >
-                                Catat hasil
-                            </button>
-                        )}
-                    </li>
-                ))}
-            </ul>
-        </>
-    );
-}
-
-function Timeline({
-    steps,
-    stalled,
-    threshold,
-    closed,
-}: {
-    steps: StageStep[];
-    stalled: boolean;
-    threshold: number;
-    closed: boolean;
-}) {
-    return (
-        <ol className="flex flex-col">
-            {steps.map((step, index) => {
-                const last = index === steps.length - 1;
-                const overdue = step.current && stalled && !closed;
-
-                return (
-                    <li key={`${step.key}-${index}`} className="flex gap-3.5">
-                        <span
-                            className="flex flex-col items-center"
-                            aria-hidden
-                        >
-                            <span
-                                className={cn(
-                                    'mt-1 size-3 shrink-0 rounded-full ring-4 ring-card',
-                                    step.current
-                                        ? overdue
-                                            ? 'bg-destructive'
-                                            : 'bg-primary'
-                                        : STAGE_DOT[step.key],
-                                )}
-                            />
-                            {last ? null : (
-                                <span className="w-px flex-1 bg-border" />
-                            )}
-                        </span>
-
-                        <span
-                            className={cn('min-w-0 flex-1', last ? '' : 'pb-5')}
-                        >
-                            <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                                <span className="text-[0.8438rem] font-bold">
-                                    {step.label}
-                                </span>
-                                {step.current ? (
-                                    <span
-                                        className={cn(
-                                            'rounded-full px-2 py-0.5 text-[0.6875rem] font-extrabold',
-                                            closed
-                                                ? 'bg-neutral-soft text-secondary-foreground'
-                                                : overdue
-                                                  ? 'bg-destructive-soft text-destructive'
-                                                  : 'bg-primary-soft text-primary-deep',
-                                        )}
-                                    >
-                                        {closed
-                                            ? 'Berhenti di sini'
-                                            : overdue
-                                              ? 'Mandek'
-                                              : 'Sekarang'}
-                                    </span>
-                                ) : null}
-                            </span>
-
-                            <span className="mt-0.5 block text-xs text-muted-foreground">
-                                Masuk {longDate(step.enteredAt)} ·{' '}
-                                <span
-                                    className={cn(
-                                        overdue && 'font-bold text-destructive',
-                                    )}
-                                    data-numeric
-                                >
-                                    {step.days} hari
-                                </span>
-                                {step.current && !closed
-                                    ? ` dari batas ${threshold}`
-                                    : ''}
-                            </span>
-                        </span>
-                    </li>
-                );
-            })}
-        </ol>
+        </section>
     );
 }
 
@@ -1057,7 +880,9 @@ function Row({
     return (
         <div className="flex items-baseline justify-between gap-3">
             <dt className="shrink-0 text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 text-right font-bold">{children}</dd>
+            <dd className="min-w-0 text-right font-bold wrap-anywhere">
+                {children}
+            </dd>
         </div>
     );
 }

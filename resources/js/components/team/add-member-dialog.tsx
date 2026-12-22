@@ -14,11 +14,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { store as teamStore } from '@/routes/team';
 
-/**
- * Why an account gets made here rather than a sign-up page: this is an
- * in-house tool, so someone already inside vouches for the newcomer and
- * hands them their first password in person.
- */
 export type Invite = {
     /** Filled when the row "Buatkan akun" started it: the PJ's exact name. */
     name?: string;
@@ -51,8 +46,8 @@ export function AddMemberDialog({
                 <DialogHeader>
                     <DialogTitle>Tambah Anggota</DialogTitle>
                     <DialogDescription>
-                        Buatkan akun untuk rekan setim. Sampaikan sandinya
-                        langsung. Ia bisa menggantinya di Pengaturan.
+                        Atur akses untuk rekan setim dan bagikan tautan aktivasi
+                        secara pribadi.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -82,6 +77,11 @@ function MemberForm({
     const [name, setName] = useState(prefillName);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [invite, setInvite] = useState(true);
+    const [activation, setActivation] = useState<{
+        url: string;
+        minutes: number;
+    } | null>(null);
     const { assignableRoles } = usePage<{ assignableRoles: string[] }>().props;
     const [access, setAccess] = useState(
         assignableRoles.includes('none') ? '' : assignableRoles[0],
@@ -103,7 +103,7 @@ function MemberForm({
             next.email = 'Alamat email tidak valid.';
         }
 
-        if (password.length < 8) {
+        if (!invite && password.length < 8) {
             next.password = 'Sandi minimal 8 karakter.';
         }
 
@@ -122,7 +122,9 @@ function MemberForm({
             {
                 name: name.trim(),
                 email: email.trim().toLowerCase(),
-                password,
+                invite,
+                link_owner: Boolean(prefillName && name.trim() === prefillName),
+                password: invite ? undefined : password,
                 role: role.trim(),
                 access_role: access || null,
             },
@@ -130,11 +132,71 @@ function MemberForm({
                 preserveScroll: true,
                 onStart: () => setSaving(true),
                 onFinish: () => setSaving(false),
-                onSuccess: () => onDone(),
+                onFlash: (flash) => {
+                    if (flash.activation) {
+                        setActivation(
+                            flash.activation as {
+                                url: string;
+                                minutes: number;
+                            },
+                        );
+                    }
+                },
+                onSuccess: () => {
+                    if (!invite) {
+                        onDone();
+                    }
+                },
                 onError: (serverErrors) => setErrors(serverErrors),
             },
         );
     };
+
+    if (activation) {
+        const link = new URL(activation.url, window.location.origin).href;
+
+        const copy = async () => {
+            try {
+                await navigator.clipboard.writeText(link);
+                toast.success('Tautan aktivasi disalin');
+            } catch {
+                document
+                    .querySelector<HTMLInputElement>('#activation-link')
+                    ?.select();
+                toast.info('Salin tautan yang dipilih secara manual.');
+            }
+        };
+
+        return (
+            <div className="flex min-w-0 flex-col gap-4">
+                <Field
+                    id="activation-link"
+                    label="Tautan aktivasi"
+                    hint={`Berlaku ${activation.minutes} menit untuk satu kali pemakaian. Salin sebelum menutup jendela ini.`}
+                >
+                    <Input
+                        id="activation-link"
+                        readOnly
+                        value={link}
+                        onFocus={(event) => event.target.select()}
+                    />
+                </Field>
+                <p className="text-sm text-muted-foreground">
+                    Kirim hanya ke{' '}
+                    <strong className="break-all text-foreground">
+                        {email.trim().toLowerCase()}
+                    </strong>
+                    . Anggota akan membuat sandi saat membuka tautan ini.
+                </p>
+                <div className="flex justify-end gap-2">
+                    <Button variant="outline" onClick={onDone}>
+                        Selesai
+                    </Button>
+                    <Button onClick={copy}>Salin tautan</Button>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <form onSubmit={submit} className="flex flex-col gap-4">
@@ -145,7 +207,7 @@ function MemberForm({
                 hint={
                     prefillName
                         ? 'Persis nama PJ di kalender, supaya beban kerjanya langsung tersambung.'
-                        : 'Nama ini juga yang menyambungkan akun ke kolom PJ di kalender.'
+                        : 'Gunakan nama yang mudah dikenali saat memilih PJ.'
                 }
             >
                 <Input
@@ -175,26 +237,37 @@ function MemberForm({
                 />
             </Field>
 
-            <Field
-                id="member-password"
-                label="Sandi awal"
-                error={errors.password}
-                hint="Minimal 8 karakter."
-            >
-                <Input
-                    id="member-password"
-                    type="password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    autoComplete="new-password"
-                    aria-invalid={Boolean(errors.password)}
-                    aria-describedby={
-                        errors.password
-                            ? 'member-password-error'
-                            : 'member-password-hint'
-                    }
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold">
+                <input
+                    type="checkbox"
+                    checked={invite}
+                    onChange={(event) => setInvite(event.target.checked)}
+                    className="size-4 accent-primary"
                 />
-            </Field>
+                Anggota membuat sandi lewat tautan aktivasi
+            </label>
+            {!invite && (
+                <Field
+                    id="member-password"
+                    label="Sandi awal"
+                    error={errors.password}
+                    hint="Minimal 8 karakter."
+                >
+                    <Input
+                        id="member-password"
+                        type="password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        autoComplete="new-password"
+                        aria-invalid={Boolean(errors.password)}
+                        aria-describedby={
+                            errors.password
+                                ? 'member-password-error'
+                                : 'member-password-hint'
+                        }
+                    />
+                </Field>
+            )}
 
             <AccessFields
                 role={role}
@@ -209,7 +282,11 @@ function MemberForm({
                     Batal
                 </Button>
                 <Button type="submit" className="shadow-teal" disabled={saving}>
-                    {saving ? 'Menyimpan…' : 'Simpan Anggota'}
+                    {saving
+                        ? 'Menyimpan…'
+                        : invite
+                          ? 'Buat Undangan'
+                          : 'Simpan Anggota'}
                 </Button>
             </div>
         </form>

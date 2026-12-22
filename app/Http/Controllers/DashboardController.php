@@ -264,7 +264,7 @@ class DashboardController extends Controller
     private function pipeline(): array
     {
         // Use the same cut-off as the Lead::stalled() filter behind the link.
-        $today = Carbon::today()->toDateString();
+        $today = DayAgenda::today()->toDateString();
 
         $stats = Lead::query()
             ->active()

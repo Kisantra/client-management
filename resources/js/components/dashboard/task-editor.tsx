@@ -140,7 +140,8 @@ export function TaskEditor({
                                                     )}
                                                     disabled
                                                 >
-                                                    {item.owner} (nonaktif)
+                                                    {item.owner} (tidak
+                                                    tersedia)
                                                 </SelectItem>
                                             )}
                                         {agenda.members.map((member) => (

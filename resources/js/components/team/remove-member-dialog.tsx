@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,8 @@ import type { TeamMember } from '@/data/team';
 import { cn } from '@/lib/utils';
 import { destroy as teamDestroy } from '@/routes/team';
 import { destroy as pjDestroy } from '@/routes/team/pj';
+
+import type { SharedProps } from '@/types/shared';
 
 type Handover = 'give' | 'clear' | 'keep';
 
@@ -51,6 +53,8 @@ export function RemoveMemberDialog({
     }
 
     const shown = member ?? last;
+    const team = usePage<SharedProps>().props.team ?? [];
+    const recipients = new Map(team.map((person) => [person.name, person]));
 
     return (
         <Dialog
@@ -62,11 +66,18 @@ export function RemoveMemberDialog({
                     <RemoveForm
                         key={`${shown.name}-${shown.userId ?? 'pj'}`}
                         member={shown}
-                        others={members.filter(
-                            (other) =>
+                        others={members.filter((other) => {
+                            const recipient = recipients.get(other.name);
+
+                            return (
+                                recipient &&
                                 other.name !== shown.name &&
-                                other.isActive !== false,
-                        )}
+                                (recipient.assignable ||
+                                    recipient.canOwnLead) &&
+                                (!shown.contentCount || recipient.assignable) &&
+                                (!shown.leadCount || recipient.canOwnLead)
+                            );
+                        })}
                         onDone={onClose}
                     />
                 ) : null}

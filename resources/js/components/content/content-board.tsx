@@ -112,7 +112,7 @@ export function ContentBoard({
 
     const team = usePage<SharedProps>().props.team ?? [];
     const columns = buildColumns(items, group, plan, owners);
-    // Existing content stays visible in an inactive owner's column.
+    // Keep existing work visible when its owner loses access.
     const inactive = new Set(
         group === 'pj'
             ? team
@@ -359,7 +359,7 @@ export function ContentBoard({
                                     <span className="min-w-0 flex-1 truncate text-sm font-extrabold tracking-[-0.01em]">
                                         {column.label}
                                         {inactive.has(column.key) &&
-                                            ' (nonaktif)'}
+                                            ' (tidak tersedia)'}
                                     </span>
 
                                     <span

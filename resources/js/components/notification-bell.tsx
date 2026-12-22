@@ -1,13 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { useEchoNotification } from '@laravel/echo-react';
-import {
-    ArrowUpRight,
-    Bell,
-    BellRing,
-    CheckCheck,
-    Monitor,
-    X,
-} from 'lucide-react';
+import { ArrowUpRight, Bell, BellRing, Monitor, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { NotificationList, NoticeIcon } from '@/components/notification-list';
@@ -18,10 +11,12 @@ import {
 } from '@/components/ui/popover';
 import { useDesktopNotifications } from '@/hooks/use-desktop-notifications';
 import { cn } from '@/lib/utils';
-import { read as readNotification, readAll } from '@/routes/notifications';
+import {
+    read as readNotification,
+    readAll,
+    unread as markUnread,
+} from '@/routes/notifications';
 import type { AppNotification, SharedProps } from '@/types/shared';
-
-const empty = { items: [], unread: 0, next: null };
 
 const notificationProps = ['notifications', 'commentActivity'];
 
@@ -37,38 +32,48 @@ function refreshBell(data?: AppNotification['data']) {
     });
 }
 
-export function NotificationBell() {
-    const { auth, notifications } = usePage<SharedProps>().props;
-    const latest = notifications ?? empty;
+export function NotificationBell({
+    latest,
+}: {
+    latest: NonNullable<SharedProps['notifications']>;
+}) {
+    const { auth } = usePage<SharedProps>().props;
     const { unread } = latest;
     const [open, setOpen] = useState(false);
     const panel = useRef<HTMLDivElement>(null);
-    const [unreadOnly, setUnreadOnly] = useState(false);
     const [busy, setBusy] = useState(false);
     const [arrival, setArrival] = useState('');
     const desktop = useDesktopNotifications(auth.user.id);
 
-    function markRead(id: string | null, done?: () => void) {
+    function mark(
+        target: string | string[] | null,
+        read: boolean,
+        done?: () => void,
+    ) {
+        const action =
+            typeof target === 'string'
+                ? read
+                    ? readNotification(target)
+                    : markUnread(target)
+                : readAll();
         setBusy(true);
-        router.post(
-            id ? readNotification(id).url : readAll().url,
-            {},
-            {
-                only: notificationProps,
-                preserveScroll: true,
-                preserveState: true,
-                onSuccess: () => done?.(),
-                onError: () => {
-                    toast.error('Notifikasi belum bisa ditandai dibaca.');
-                },
-                onNetworkError: () => {
-                    toast.error('Koneksi terputus. Coba lagi.');
-
-                    return false;
-                },
-                onFinish: () => setBusy(false),
+        router.visit(action.url, {
+            method: action.method,
+            data: Array.isArray(target) ? { ids: target } : {},
+            only: notificationProps,
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => done?.(),
+            onError: () => {
+                toast.error('Status baca belum bisa diperbarui.');
             },
-        );
+            onNetworkError: () => {
+                toast.error('Koneksi terputus. Coba lagi.');
+
+                return false;
+            },
+            onFinish: () => setBusy(false),
+        });
     }
 
     function visit(item: AppNotification) {
@@ -81,13 +86,17 @@ export function NotificationBell() {
         if (item.readAt) {
             go();
         } else {
-            markRead(item.id, go);
+            mark(item.id, true, go);
         }
     }
 
     useEchoNotification<AppNotification['data']>(
         `App.Models.User.${auth.user.id}`,
         ({ id, ...data }) => {
+            if (!Object.hasOwn(latest.categories, data.kind)) {
+                return;
+            }
+
             setArrival(id);
             refreshBell(data);
             const view = () =>
@@ -117,9 +126,12 @@ export function NotificationBell() {
                                 }}
                                 className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-primary-deep hover:underline"
                             >
-                                {data.kind === 'followup'
-                                    ? 'Buka lead'
-                                    : 'Buka konten'}{' '}
+                                {data.kind === 'task'
+                                    ? 'Buka tugas'
+                                    : data.kind === 'komentar' ||
+                                        data.kind === 'status'
+                                      ? 'Buka konten'
+                                      : 'Buka lead'}{' '}
                                 <ArrowUpRight
                                     aria-hidden
                                     className="size-3.5"
@@ -140,7 +152,7 @@ export function NotificationBell() {
             );
         },
         [],
-        [auth.user.id],
+        [auth.user.id, Object.keys(latest.categories).join(',')],
     );
 
     const BellIcon = unread ? BellRing : Bell;
@@ -152,7 +164,6 @@ export function NotificationBell() {
                 setOpen(next);
 
                 if (next) {
-                    setUnreadOnly(false);
                     refreshBell();
                 }
             }}
@@ -197,71 +208,17 @@ export function NotificationBell() {
 
             <PopoverContent
                 ref={panel}
-                aria-label="Notifikasi"
+                aria-label="Pusat notifikasi"
                 align="end"
                 sideOffset={12}
                 collisionPadding={10}
-                className="flex max-h-[min(36rem,var(--radix-popover-content-available-height))] w-[min(26rem,calc(100vw-1.25rem))] flex-col overflow-hidden rounded-xl p-0 motion-reduce:animate-none"
+                className="flex max-h-[min(43rem,var(--radix-popover-content-available-height))] w-[min(30rem,calc(100vw-1.25rem))] flex-col overflow-hidden rounded-xl p-0 motion-reduce:animate-none"
             >
-                <div className="shrink-0 border-b border-border">
-                    <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2 sm:px-5">
-                        <h2 className="text-base font-extrabold tracking-[-0.02em]">
-                            Notifikasi
-                        </h2>
-                        {unread > 0 && (
-                            <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => markRead(null)}
-                                className="inline-flex min-h-8 items-center gap-1.5 text-xs font-bold text-primary-deep hover:underline disabled:opacity-50"
-                            >
-                                <CheckCheck
-                                    className="size-4"
-                                    strokeWidth={2}
-                                    aria-hidden
-                                />{' '}
-                                Tandai semua dibaca
-                            </button>
-                        )}
-                    </div>
-                    <div
-                        role="group"
-                        aria-label="Filter notifikasi"
-                        className="flex gap-5 px-4 sm:px-5"
-                    >
-                        {[false, true].map((filter) => (
-                            <button
-                                key={String(filter)}
-                                type="button"
-                                aria-pressed={unreadOnly === filter}
-                                onClick={() => setUnreadOnly(filter)}
-                                className={cn(
-                                    'inline-flex min-h-10 items-center gap-2 border-b-2 text-[0.8125rem] font-bold transition-colors',
-                                    unreadOnly === filter
-                                        ? 'border-primary text-primary-deep'
-                                        : 'border-transparent text-muted-foreground hover:text-foreground',
-                                )}
-                            >
-                                {filter ? 'Belum dibaca' : 'Semua'}
-                                {filter && unread > 0 && (
-                                    <span
-                                        className="rounded-full bg-primary-soft px-1.5 py-0.5 text-[0.6875rem] leading-tight font-extrabold text-primary-deep"
-                                        data-numeric
-                                    >
-                                        {unread}
-                                    </span>
-                                )}
-                            </button>
-                        ))}
-                    </div>
-                </div>
                 <NotificationList
-                    key={`${unreadOnly}-${latest.items[0]?.id}-${unread === 0}`}
                     latest={latest}
                     busy={busy}
-                    unreadOnly={unreadOnly}
                     onOpen={visit}
-                    onRead={markRead}
+                    onMark={mark}
                 />
                 <DesktopOption desktop={desktop} />
             </PopoverContent>
@@ -291,7 +248,7 @@ function DesktopOption({
                 className="size-[1.125rem] shrink-0 text-muted-foreground"
             />
             <div className="min-w-0 flex-1">
-                <p className="text-[0.8125rem] font-bold">Notifikasi desktop</p>
+                <p className="text-[0.8438rem] font-bold">Notifikasi desktop</p>
                 <p
                     id="desktop-notice-hint"
                     className="mt-0.5 text-xs leading-relaxed text-muted-foreground"

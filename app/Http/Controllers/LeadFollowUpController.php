@@ -29,12 +29,12 @@ class LeadFollowUpController extends Controller
             'via.in' => 'Cara follow-up itu tidak dikenal.',
         ]);
 
-        $lead->followUps()->create([
-            'scheduled_for' => $validated['scheduled_for'],
-            'via' => $validated['via'],
-            'note' => trim((string) ($validated['note'] ?? '')) ?: 'Follow-up terjadwal.',
-            'done' => false,
-        ]);
+        DB::transaction(function () use ($lead, $validated) {
+            $record = Lead::lockForUpdate()->findOrFail($lead->id);
+            abort_if($record->isClosed(), 409);
+            $this->schedule($record, $validated['scheduled_for'], $validated['via'],
+                trim((string) ($validated['note'] ?? '')) ?: 'Follow-up terjadwal.', 'scheduled_for');
+        });
 
         $this->toast(
             'Follow-up dijadwalkan',
@@ -71,7 +71,8 @@ class LeadFollowUpController extends Controller
 
             $this->setProgress($record, $item, $move, $done, $result, $actor);
             if ($result !== null && $action === 'schedule') {
-                $this->scheduleNext($record, $result);
+                $this->schedule($record, $result['next_on'], $result['next_via'],
+                    $result['next_note'] ?? config('followups.outcomes.'.$result['outcome'].'.action'), 'next_on');
             } elseif ($action === 'close') {
                 $record->closeWithReason($item->outcome, $item->result_note, $result['revisit_on'] ?? null);
             }
@@ -122,20 +123,20 @@ class LeadFollowUpController extends Controller
         }
     }
 
-    /** @param  array<string, mixed>  $result */
-    private function scheduleNext(Lead $record, array $result): void
+    /** All scheduling paths lock the parent before checking for pending work. */
+    private function schedule(Lead $record, string $day, string $via, string $note, string $field): void
     {
         $pending = $record->followUps()->where('done', false)
-            ->whereDate('scheduled_for', $result['next_on'])->where('via', $result['next_via']);
+            ->whereDate('scheduled_for', $day)->where('via', $via);
         if ($pending->exists()) {
             throw ValidationException::withMessages([
-                'next_on' => 'Sudah ada follow-up lewat cara yang sama pada tanggal ini. Pilih tanggal lain atau simpan hasil saja.',
+                $field => 'Sudah ada follow-up lewat cara yang sama pada tanggal ini. Pilih tanggal atau cara lain.',
             ]);
         }
         $record->followUps()->create([
-            'scheduled_for' => $result['next_on'],
-            'via' => $result['next_via'],
-            'note' => $result['next_note'] ?? config('followups.outcomes.'.$result['outcome'].'.action'),
+            'scheduled_for' => $day,
+            'via' => $via,
+            'note' => $note,
         ]);
     }
 
