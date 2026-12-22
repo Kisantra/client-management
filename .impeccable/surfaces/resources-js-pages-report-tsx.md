@@ -21,13 +21,14 @@ Halaman `/laporan` memakai mode **Operate** dalam desain Lembut Kisantra. Tim pe
 
 Grafik kecil di tiap kartu merangkum enam periode dari kiri ke kanan. Pilih kartu lalu buka **6 periode** untuk melihat rentang tanggal, nilai, dan perubahan dari satu periode ke periode berikutnya. Jika nilai sebelumnya nol, gunakan selisih angka tanpa persentase.
 
-Jumlah lead, client, Deal, nilai estimasi, dan konten tayang yang lebih tinggi dinilai membaik. Untuk keterlambatan, angka yang lebih rendah berarti membaik. Jumlah konten terjadwal dan menunggu tayang menunjukkan beban kerja sehingga keterangannya cukup bertambah, berkurang, atau tetap.
+Kenaikan pada metrik Lead masuk, Deal & Client Aktif, Conversion Rate, Estimasi nilai, dan Sudah tayang dinilai membaik. Untuk keterlambatan, angka yang lebih rendah berarti membaik. Jumlah konten terjadwal dan menunggu tayang menunjukkan beban kerja sehingga keterangannya cukup bertambah, berkurang, atau tetap.
 
-Di desktop, pemilih tanggal, empat metrik dalam satu baris, tren, dan rincian per channel terlihat bersama. Di ponsel, ringkasan menjadi dua kolom dan rincian mengikuti grafik.
+Di desktop, pemilih tanggal, deretan metrik, tren, dan rincian per channel terlihat bersama. Di ponsel, ringkasan menjadi dua kolom dan rincian mengikuti grafik.
 
 Memilih metrik langsung mengubah grafik di bawahnya. Batang hijau kebiruan menunjukkan periode aktif dan garis putus-putus menunjukkan pembanding. Arahkan penunjuk, sentuh grafik, atau gunakan tombol panah untuk membaca tanggal dan nilai lengkap kedua periode. Untuk satu hari, dua batang mendatar memperlihatkan perbandingan langsung.
 
-- **Leads** menampilkan lead masuk, jumlah yang jadi client, Deal, dan estimasi nilai. Deal dan client dihitung saat mencapai tahap tersebut, termasuk lead lama. Rincian asal lead dapat dilihat menurut jumlah atau nilai. Perjalanan lead dan hasil per PJ mengikuti kelompok lead yang masuk pada periode itu.
+- **Leads** menampilkan empat kartu. **Deal & Client Aktif** menghitung setiap lead sekali per periode pada tanggal pertama masuk salah satu tahap itu, termasuk lead lama. **Conversion Rate** menghitung persentase lead yang masuk dan mencapai salah satu tahap itu dalam periode yang sama. Grafik mengikuti tanggal masuk. Selisih ditampilkan dalam poin persentase. Tanpa lead masuk, tampilkan tanda pisah. Jika ada lead masuk dan belum ada yang berhasil, tampilkan 0%.
+- **Asal lead** dapat dilihat menurut jumlah atau nilai. Persentase client aktif menunjukkan bagian dari lead yang masuk pada periode itu dan kini berstatus Client aktif. Perjalanan lead dan hasil per PJ mengikuti kelompok lead yang masuk pada periode itu.
 - **Konten** membedakan konten yang dijadwalkan, sudah tayang, menunggu tayang, dan terlambat. Ringkasan menghitung satu konten sekali. Rincian produksi menghitungnya di setiap channel penerbit dan bisa dialihkan ke PJ. WhatsApp hanya muncul sebagai asal lead.
 
 Jika kedua periode kosong, pertahankan ringkasan dan tawarkan pilihan untuk melihat periode sebelumnya, membuka Leads, atau memeriksa kalender sesuai tab aktif.

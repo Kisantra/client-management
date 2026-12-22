@@ -1,14 +1,14 @@
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
-import { nf1 } from '@/components/report/report-section';
+import { nf, nf1 } from '@/components/report/report-section';
 import type { Figure } from '@/components/report/report-trend';
-import { format } from '@/components/report/report-trend';
+import { format, leadCount, linePath } from '@/components/report/report-trend';
 import { cn } from '@/lib/utils';
 
 // Scheduling volume and work still waiting for its due date have no inherent target.
 const preferredDirection: Record<Figure['key'], -1 | 0 | 1> = {
     leads: 1,
-    clients: 1,
-    deals: 1,
+    signed: 1,
+    conversion: 1,
     value: 1,
     planned: 0,
     published: 1,
@@ -16,11 +16,24 @@ const preferredDirection: Record<Figure['key'], -1 | 0 | 1> = {
     late: -1,
 };
 
-function compare(key: Figure['key'], now: number, before: number) {
-    const difference = now - before;
+function compare(
+    key: Figure['key'],
+    now: number | null,
+    before: number | null,
+) {
+    if (now === null || before === null) {
+        return null;
+    }
+
+    const rate = key === 'conversion';
+    const difference = rate
+        ? Math.round((now - before) * 100) / 100
+        : now - before;
     const result = difference * preferredDirection[key];
     const sign = difference > 0 ? '+' : difference < 0 ? '−' : '';
-    const percent = before === 0 ? null : (Math.abs(difference) / before) * 100;
+    const percent =
+        rate || before === 0 ? null : (Math.abs(difference) / before) * 100;
+    const points = sign + nf.format(Math.abs(difference)) + ' poin';
     const status =
         difference === 0
             ? 'Tetap'
@@ -34,8 +47,10 @@ function compare(key: Figure['key'], now: number, before: number) {
 
     return {
         difference,
-        change: sign + format(key, Math.abs(difference)),
-        exactChange: sign + format(key, Math.abs(difference), true),
+        change: rate ? points : sign + format(key, Math.abs(difference)),
+        exactChange: rate
+            ? points + ' persentase'
+            : sign + format(key, Math.abs(difference), true),
         percent:
             percent === null
                 ? null
@@ -58,14 +73,16 @@ function compare(key: Figure['key'], now: number, before: number) {
     };
 }
 
-type Comparison = ReturnType<typeof compare>;
+type Comparison = NonNullable<ReturnType<typeof compare>>;
 
 function Result({
     change,
     smallBase,
+    showPoints = false,
 }: {
     change: Comparison;
     smallBase: boolean;
+    showPoints?: boolean;
 }) {
     const Icon = change.icon;
 
@@ -84,6 +101,9 @@ function Result({
                 />
                 {change.status}
             </span>
+            {showPoints && (
+                <span className="whitespace-nowrap">{change.change}</span>
+            )}
             {change.percent !== null && (
                 <span
                     className={cn(
@@ -99,14 +119,26 @@ function Result({
 }
 
 /** Each dot is one whole reporting window, oldest first. Only the last step is evaluated. */
-function HistoryLine({ values, tone }: { values: number[]; tone: string }) {
-    const max = Math.max(...values, 1);
-    const points = values.map((value, i) => ({
-        x: 5 + (i * 98) / (values.length - 1),
-        y: 38 - (32 * value) / max,
-    }));
+function HistoryLine({
+    values,
+    tone,
+}: {
+    values: Figure['series'];
+    tone?: string;
+}) {
+    const max = Math.max(...values.map((value) => value ?? 0), 1);
+    const points = values.map((value, i) =>
+        value === null
+            ? null
+            : {
+                  x: 5 + (i * 98) / (values.length - 1),
+                  y: 38 - (32 * value) / max,
+              },
+    );
     const last = points.length - 1;
-    const path = points.map((p) => p.x + ',' + p.y).join(' ');
+    const path = linePath(points);
+    const before = points[last - 1];
+    const now = points[last];
 
     return (
         <svg
@@ -114,43 +146,50 @@ function HistoryLine({ values, tone }: { values: number[]; tone: string }) {
             viewBox="0 0 108 44"
             className={cn('w-full max-w-28 overflow-visible', tone)}
         >
+            {points.every(Boolean) && (
+                <path
+                    d={`${path} L103 39 L5 39 Z`}
+                    fill="currentColor"
+                    opacity=".07"
+                />
+            )}
             <path
-                d={`M5 39 L${path} L103 39 Z`}
-                fill="currentColor"
-                opacity=".07"
-            />
-            <polyline
-                points={path}
+                d={path}
                 fill="none"
                 stroke="var(--muted-foreground)"
                 strokeOpacity=".6"
                 strokeWidth="1.8"
                 strokeLinejoin="round"
             />
-            <line
-                x1={points[last - 1].x}
-                x2={points[last].x}
-                y1={points[last - 1].y}
-                y2={points[last].y}
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-            />
-            {points.map(({ x, y }, i) => (
-                <circle
-                    key={i}
-                    cx={x}
-                    cy={y}
-                    r={i === last ? 3.7 : i === last - 1 ? 2.8 : 2.1}
-                    fill={i === last ? 'currentColor' : 'var(--card)'}
-                    stroke={
-                        i >= last - 1
-                            ? 'currentColor'
-                            : 'var(--muted-foreground)'
-                    }
-                    strokeWidth="1.4"
+            {before && now && (
+                <line
+                    x1={before.x}
+                    x2={now.x}
+                    y1={before.y}
+                    y2={now.y}
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
                 />
-            ))}
+            )}
+            {points.map(
+                (point, i) =>
+                    point && (
+                        <circle
+                            key={i}
+                            cx={point.x}
+                            cy={point.y}
+                            r={i === last ? 3.7 : i === last - 1 ? 2.8 : 2.1}
+                            fill={i === last ? 'currentColor' : 'var(--card)'}
+                            stroke={
+                                i >= last - 1
+                                    ? 'currentColor'
+                                    : 'var(--muted-foreground)'
+                            }
+                            strokeWidth="1.4"
+                        />
+                    ),
+            )}
         </svg>
     );
 }
@@ -176,6 +215,7 @@ export function MetricStrip({
                 const { key, value, was, series } = figure;
                 const active = key === selected.key;
                 const change = compare(key, value, was);
+                const cohort = figure.cohorts?.at(-1);
 
                 return (
                     <button
@@ -184,9 +224,9 @@ export function MetricStrip({
                         aria-pressed={active}
                         onClick={() => select(figure)}
                         data-numeric
-                        title={`${figure.note} · ${format(key, value, true)} · sebelumnya ${format(key, was, true)} · selisih ${change.exactChange}`}
+                        title={`${figure.note} · ${format(key, value, true)} · sebelumnya ${format(key, was, true)}${change ? ' · selisih ' + change.exactChange : ''}`}
                         className={cn(
-                            'relative flex min-w-0 flex-col gap-1.5 px-3 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary @min-[56rem]:px-5 @min-[56rem]:py-4',
+                            '@container relative flex min-w-0 flex-col gap-1.5 px-3 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary @min-[56rem]:px-5 @min-[56rem]:py-4',
                             active
                                 ? 'bg-primary-soft text-primary-deep'
                                 : 'bg-card hover:bg-neutral-soft',
@@ -194,17 +234,24 @@ export function MetricStrip({
                     >
                         <span
                             className={cn(
-                                'text-[0.8438rem] font-semibold',
+                                'contents w-full flex-wrap items-baseline justify-between gap-x-2 text-[0.8438rem] font-semibold @min-[13rem]:flex',
                                 !active && 'text-secondary-foreground',
                             )}
                         >
-                            {figure.label}
+                            <span>{figure.label}</span>
+                            {cohort && cohort.leads > 0 && (
+                                <span className="order-1 text-xs font-medium">
+                                    {leadCount(cohort)}
+                                </span>
+                            )}
                         </span>
                         <span className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1">
                             <span
                                 className={cn(
-                                    'leading-tight font-extrabold tracking-[-0.035em] @min-[60rem]:text-[1.875rem]',
-                                    key === 'value' ? 'text-xl' : 'text-2xl',
+                                    'leading-tight font-extrabold tracking-[-0.035em] @min-[13rem]:text-[1.875rem]',
+                                    key === 'value' || key === 'conversion'
+                                        ? 'text-xl'
+                                        : 'text-2xl',
                                 )}
                             >
                                 {format(key, value)}
@@ -222,14 +269,26 @@ export function MetricStrip({
                             >
                                 <HistoryLine
                                     values={series}
-                                    tone={change.tone}
+                                    tone={change?.tone}
                                 />
                             </span>
                         </span>
-                        <Result change={change} smallBase={was < 5} />
+                        {change ? (
+                            <Result
+                                change={change}
+                                smallBase={was !== null && was < 5}
+                                showPoints={key === 'conversion'}
+                            />
+                        ) : (
+                            <span className="text-xs text-muted-foreground">
+                                {value === null
+                                    ? 'Tidak ada lead masuk'
+                                    : 'Tanpa pembanding'}
+                            </span>
+                        )}
                         <span
                             className={cn(
-                                'flex flex-wrap gap-x-1.5 gap-y-0.5 text-xs',
+                                'order-last flex flex-wrap gap-x-1.5 gap-y-0.5 text-xs',
                                 active
                                     ? 'text-primary-deep'
                                     : 'text-muted-foreground',
@@ -237,39 +296,42 @@ export function MetricStrip({
                         >
                             <span>
                                 Sebelumnya{' '}
-                                <span className="font-semibold">
+                                <span className="font-semibold whitespace-nowrap">
                                     {format(key, was)}
                                 </span>
                             </span>
-                            {change.difference !== 0 && (
-                                <span
-                                    className={cn(
-                                        'font-semibold whitespace-nowrap text-secondary-foreground',
-                                        key === 'value' && 'max-sm:basis-full',
-                                    )}
-                                >
+                            {change &&
+                                change.difference !== 0 &&
+                                key !== 'conversion' && (
                                     <span
-                                        aria-hidden
-                                        className={
-                                            key === 'value'
-                                                ? 'max-sm:hidden'
-                                                : undefined
-                                        }
+                                        className={cn(
+                                            'font-semibold whitespace-nowrap text-secondary-foreground',
+                                            key === 'value' &&
+                                                '@max-[13rem]:basis-full',
+                                        )}
                                     >
-                                        ·{' '}
+                                        <span
+                                            aria-hidden
+                                            className={
+                                                key === 'value'
+                                                    ? '@max-[13rem]:hidden'
+                                                    : undefined
+                                            }
+                                        >
+                                            ·{' '}
+                                        </span>
+                                        <span
+                                            className={
+                                                key === 'value'
+                                                    ? '@min-[13rem]:sr-only'
+                                                    : 'sr-only'
+                                            }
+                                        >
+                                            Selisih{' '}
+                                        </span>
+                                        {change.change}
                                     </span>
-                                    <span
-                                        className={
-                                            key === 'value'
-                                                ? 'sm:sr-only'
-                                                : 'sr-only'
-                                        }
-                                    >
-                                        Selisih{' '}
-                                    </span>
-                                    {change.change}
-                                </span>
-                            )}
+                                )}
                         </span>
                         {active && (
                             <span
@@ -292,7 +354,7 @@ export function MetricHistory({
     labels: string[];
 }) {
     const { key, label, series } = figure;
-    const max = Math.max(1, ...series);
+    const max = Math.max(1, ...series.map((v) => v ?? 0));
 
     return (
         <section
@@ -314,6 +376,7 @@ export function MetricHistory({
             >
                 {series.map((value, i) => {
                     const current = i === series.length - 1;
+                    const cohort = figure.cohorts?.[i];
                     const change =
                         i > 0 ? compare(key, value, series[i - 1]) : null;
 
@@ -336,7 +399,9 @@ export function MetricHistory({
                                 className="col-span-2 row-start-2 h-2 overflow-hidden rounded-sm bg-neutral-soft @min-[48rem]:col-span-1 @min-[48rem]:row-start-auto"
                             >
                                 <span
-                                    style={{ width: (100 * value) / max + '%' }}
+                                    style={{
+                                        width: (100 * (value ?? 0)) / max + '%',
+                                    }}
                                     className={cn(
                                         'block h-full rounded-sm',
                                         current
@@ -350,6 +415,11 @@ export function MetricHistory({
                                 title={format(key, value, true)}
                             >
                                 {format(key, value)}
+                                {cohort && (
+                                    <span className="block text-xs font-normal text-muted-foreground">
+                                        {leadCount(cohort)}
+                                    </span>
+                                )}
                             </strong>
                             <span
                                 className="text-xs text-muted-foreground @min-[48rem]:text-right"
@@ -368,11 +438,15 @@ export function MetricHistory({
                                 {change ? (
                                     <Result
                                         change={change}
-                                        smallBase={series[i - 1] < 5}
+                                        smallBase={(series[i - 1] ?? 0) < 5}
                                     />
                                 ) : (
                                     <span className="text-xs text-muted-foreground">
-                                        Acuan awal
+                                        {value === null
+                                            ? '—'
+                                            : i === 0
+                                              ? 'Acuan awal'
+                                              : 'Tanpa pembanding'}
                                     </span>
                                 )}
                             </span>

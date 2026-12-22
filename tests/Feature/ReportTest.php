@@ -459,7 +459,7 @@ it('falls back to the month when a custom range will not read', function () {
     }
 });
 
-it('opens Leads month to date in WITA and counts each deal once in the trend', function () {
+it('opens Leads month to date in WITA and combines deals and active clients', function () {
     Carbon::setTestNow('2026-09-10 16:05:00 UTC');
     $older = arrived(['entered_at' => '2026-08-31']);
     $lead = arrived(['entered_at' => '2026-09-11']);
@@ -473,12 +473,81 @@ it('opens Leads month to date in WITA and counts each deal once in the trend', f
         ->where('period.start', '2026-09-01')->where('period.end', '2026-09-11')
         ->where('previous.start', '2026-08-21')->where('previous.end', '2026-08-31')
         ->where('summary.0.value', 2)->where('summary.0.was', 1)
-        ->where('summary.1.value', 1)->where('summary.2.value', 1)
-        ->where('summary.3.value', 13000000)->where('funnel.0.count', 2)
+        ->has('summary', 4)
+        ->where('summary.1.key', 'signed')->where('summary.1.value', 2)
+        ->where('summary.2.key', 'conversion')->where('summary.2.value', 50)
+        ->where('summary.3.key', 'value')->where('summary.3.value', 13000000)
+        ->where('funnel.0.count', 2)
         ->has('trend.current', 11)->where('trend.current.0.leads', 0)
-        ->where('trend.current.9.deals', 1)->where('trend.current.10.deals', 0)
-        ->where('trend.current.10.clients', 1)->where('trend.current.10.leads', 2)
+        ->where('trend.current.9.signed', 1)->where('trend.current.10.signed', 1)
+        ->where('trend.current.10.leads', 2)
         ->where('trend.current.10.value', 13000000));
+});
+
+it('counts each lead on its first signed day in each reporting window across both stages', function () {
+    $lead = arrived(['entered_at' => '2026-08-01']);
+    $lead->stageEvents()->createMany([
+        ['stage' => 'deal', 'entered_at' => '2026-08-27'],
+        ['stage' => 'client', 'entered_at' => '2026-08-28'],
+        ['stage' => 'deal', 'entered_at' => '2026-08-30'],
+        ['stage' => 'client', 'entered_at' => '2026-09-02'],
+    ]);
+    arrived()->stageEvents()->createMany([
+        ['stage' => 'deal', 'entered_at' => '2026-09-05'],
+        ['stage' => 'client', 'entered_at' => '2026-09-07'],
+    ]);
+
+    $this->get(route('report', ['dari' => '2026-09-01', 'sampai' => '2026-09-07']))
+        ->assertInertia(fn ($page) => $page
+            ->where('summary.1.label', 'Deal & Client Aktif')
+            ->where('summary.1.series', [0, 0, 0, 0, 1, 2])
+            ->where('summary.1.was', 1)->where('summary.1.value', 2)
+            ->where('trend.previous.2.signed', 1)->where('trend.previous.3.signed', 0)
+            ->where('trend.previous.5.signed', 0)
+            ->where('trend.current.1.signed', 1)->where('trend.current.4.signed', 1)
+            ->where('trend.current.6.signed', 0)
+        );
+});
+
+it('measures conversion by arrival date, counting each lead once through the end of its own period', function () {
+    $prior = arrived(['entered_at' => '2026-08-25']);
+    $prior->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-02']);
+    $won = arrived(['entered_at' => '2026-09-01']);
+    $won->stageEvents()->createMany([
+        ['stage' => 'deal', 'entered_at' => '2026-09-03'],
+        ['stage' => 'client', 'entered_at' => '2026-09-07'],
+    ]);
+    arrived()->stageEvents()->create(['stage' => 'client', 'entered_at' => '2026-09-07']);
+    arrived()->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-08']);
+    $removed = arrived();
+    $removed->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-05']);
+    $removed->delete();
+
+    $this->get(route('report', ['dari' => '2026-09-01', 'sampai' => '2026-09-07']))
+        ->assertInertia(fn ($page) => $page
+            ->where('summary.0.value', 3)->where('summary.1.value', 3)
+            ->where('summary.2.label', 'Conversion Rate')
+            ->where('summary.2.value', 66.67)->where('summary.2.was', 0)
+            ->where('summary.2.series', [null, null, null, null, 0, 66.67])
+            ->where('summary.2.cohorts.5.leads', 3)->where('summary.2.cohorts.5.converted', 2)
+            ->where('trend.current.0.conversion', 100)
+            ->where('trend.current.1.conversion', null)
+            ->where('trend.current.4.conversion', 50)
+            ->where('trend.previous.0.conversion', 0)
+        );
+});
+
+it('has no conversion rate for a period without incoming leads even when a past lead signs', function () {
+    arrived(['entered_at' => '2026-09-08'])->stageEvents()->create([
+        'stage' => 'client', 'entered_at' => '2026-09-09',
+    ]);
+
+    $this->get(route('report', ['dari' => '2026-09-09', 'sampai' => '2026-09-09']))
+        ->assertInertia(fn ($page) => $page
+            ->where('summary.1.value', 1)
+            ->where('summary.2.value', null)->where('summary.2.was', 0)
+            ->where('trend.current.0.conversion', null)
+        );
 });
 
 it('uses scheduled dates for the content chart and counts a multi-channel piece once', function () {

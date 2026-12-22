@@ -299,7 +299,7 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
                     <dl className="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-3">
                         <Fact label="Lead" value={nf.format(leads)} />
                         <Fact
-                            label="Konversi"
+                            label="% client aktif"
                             value={nf1.format((100 * clients) / leads) + '%'}
                             hint="Persentase lead dari periode ini yang kini menjadi client aktif."
                         />

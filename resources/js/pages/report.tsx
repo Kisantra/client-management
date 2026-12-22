@@ -2,7 +2,7 @@
  * Laporan Berkala · Operate
  * One selected metric ties the summary to a dated series. Teal marks the current period.
  * Read results, compare dates, inspect the channel breakdown, then export this tab.
- * The toolbar, four linked metrics and the two graphs share the first desktop viewport.
+ * The toolbar, linked metrics and the two graphs share the first desktop viewport.
  * Classic strip within Kisantra's existing report sheet, stacked on mobile.
  */
 import { Head, Link, router } from '@inertiajs/react';
@@ -107,7 +107,7 @@ export default function ReportPage(props: Props) {
     const [pending, setPending] = useState(false);
     const [failed, setFailed] = useState(false);
     const selected = summary.find((f) => f.key === metric) ?? summary[0];
-    const empty = summary.every((item) => item.value === 0 && item.was === 0);
+    const empty = summary.every((item) => !item.value && !item.was);
     const title = kind === 'leads' ? 'Leads' : 'Konten';
     const go = (query: Record<string, string>, tab: Kind = kind) => {
         if (pending) {

@@ -4,7 +4,6 @@ namespace App\Support;
 
 use App\Models\Content;
 use App\Models\Lead;
-use App\Models\LeadStageEvent;
 use Illuminate\Support\Carbon;
 
 /** The headline and the plotted buckets share one count, including zero-activity days. */
@@ -12,8 +11,8 @@ final class ReportMetrics
 {
     private const LEADS = [
         'leads' => ['Lead masuk', 'Lead baru berdasarkan tanggal masuk'],
-        'clients' => ['Jadi client', 'Lead yang masuk tahap Client aktif, termasuk lead dari periode sebelumnya'],
-        'deals' => ['Deal', 'Lead yang masuk tahap Deal, termasuk lead dari periode sebelumnya'],
+        'signed' => ['Deal & Client Aktif', 'Setiap lead dihitung sekali saat pertama masuk Deal atau Client Aktif dalam periode ini'],
+        'conversion' => ['Conversion Rate', 'Persentase lead masuk yang mencapai Deal atau Client Aktif dalam periode yang sama, berdasarkan tanggal masuk'],
         'value' => ['Estimasi nilai', 'Total estimasi dari lead yang masuk'],
     ];
 
@@ -48,14 +47,26 @@ final class ReportMetrics
 
         $summary = [];
         foreach ($definitions as $key => [$label, $note]) {
-            $series = array_map(
-                fn (array $rows) => array_sum(array_column($rows, $key)),
-                array_values($history),
-            );
+            $detail = [];
+            if ($key === 'conversion') {
+                // Divide totals for the whole period instead of averaging daily rates.
+                $cohorts = array_map(fn (array $rows) => [
+                    'leads' => (int) array_sum(array_column($rows, 'leads')),
+                    'converted' => (int) array_sum(array_column($rows, 'converted')),
+                ], array_values($history));
+                $series = array_map(fn (array $counts) => self::conversionRate($counts['converted'], $counts['leads']), $cohorts);
+                $detail['cohorts'] = $cohorts;
+            } else {
+                $series = array_map(
+                    fn (array $rows) => array_sum(array_column($rows, $key)),
+                    array_values($history),
+                );
+            }
             $last = count($series) - 1;
             $summary[] = [
                 'key' => $key, 'label' => $label, 'note' => $note,
                 'value' => $series[$last], 'was' => $series[$last - 1], 'series' => $series,
+                ...$detail,
             ];
         }
 
@@ -66,12 +77,20 @@ final class ReportMetrics
         ];
     }
 
-    /** @return list<array<string, int|string>> */
+    private static function conversionRate(int $converted, int $leads): ?float
+    {
+        return $leads > 0 ? round(100 * $converted / $leads, 2) : null;
+    }
+
+    /** @return list<array<string, int|float|string|null>> */
     private static function buckets(Report $period, bool $content, int $step): array
     {
         $range = [$period->start, $period->end];
         /** @var array<string, int> $empty */
         $empty = array_fill_keys(array_keys($content ? self::CONTENT : self::LEADS), 0);
+        if (! $content) {
+            $empty['converted'] = 0;
+        }
         $rows = [];
         for ($date = $period->start->copy(); $date->lte($period->end); $date->addDays($step)) {
             $rows[] = [
@@ -110,13 +129,22 @@ final class ReportMetrics
             $rows[$at]['value'] += (int) $day->estimate;
         }
 
-        // A move backwards and another visit count once, on the first visit in this window.
-        $events = LeadStageEvent::whereIn('stage', ['deal', 'client'])
-            ->whereBetween('entered_at', $range)
-            ->selectRaw('stage, min(entered_at) as first_visit')
-            ->groupBy('stage', 'lead_id')->toBase()->get();
+        // The signing chart follows the event date. Conversion follows the arrival date
+        // and only considers leads that entered during this same reporting window.
+        $events = Lead::query()
+            ->join('lead_stage_events as events', 'events.lead_id', '=', 'leads.id')
+            ->whereIn('events.stage', Lead::SIGNED)
+            ->whereBetween('events.entered_at', $range)
+            ->selectRaw('leads.entered_at as arrival, min(events.entered_at) as first_visit')
+            ->groupBy('leads.id', 'leads.entered_at')->toBase()->get();
         foreach ($events as $event) {
-            $rows[$index($event->first_visit)][$event->stage === 'client' ? 'clients' : 'deals']++;
+            $rows[$index($event->first_visit)]['signed']++;
+            if (Carbon::parse($event->arrival)->betweenIncluded($period->start, $period->end)) {
+                $rows[$index($event->arrival)]['converted']++;
+            }
+        }
+        foreach ($rows as $at => $row) {
+            $rows[$at]['conversion'] = self::conversionRate($row['converted'], $row['leads']);
         }
 
         return $rows;
