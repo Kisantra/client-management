@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\Auth;
  * two edits is a log nobody opens twice. What this table answers is "who
  * changed this, and what did they change it from", and only a person can be
  * the answer to that.
+ *
+ * @property array<int, array{field: string, label: string, from: ?string, to: ?string}>|null $diff
  */
 class Activity extends Model
 {

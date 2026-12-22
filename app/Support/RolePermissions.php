@@ -26,9 +26,13 @@ final class RolePermissions
     /** @return array<string, string> */
     public static function defaults(string $role): array
     {
+        if (! isset(User::ACCESS_ROLES[$role])) {
+            return array_fill_keys(array_keys(self::MODULES), 'off');
+        }
+
         $permissions = array_fill_keys(array_keys(self::MODULES), 'manage');
         $permissions['activity'] = 'view';
-        if ($role === 'none') {
+        if ($role === 'staff') {
             $permissions['team'] = 'view';
         }
 
@@ -49,7 +53,7 @@ final class RolePermissions
             $defaults = self::defaults($role);
             $row = $rows->get($role);
             $allowed = $defaults;
-            if ($role !== 'admin' && $row?->permissions !== null) {
+            if (! in_array($role, ['admin', 'none'], true) && $row?->permissions !== null) {
                 $stored = json_decode($row->permissions, true, flags: JSON_THROW_ON_ERROR);
                 foreach ($defaults as $module => $max) {
                     $level = $stored[$module] ?? 'off';
@@ -76,6 +80,13 @@ final class RolePermissions
         }
 
         return self::matrix()[$user->access_role ?? 'none']['allowed'] ?? [];
+    }
+
+    /** @return list<string> Roles that can open an assignment in this module. */
+    public static function rolesWithAccess(string $module): array
+    {
+        return array_keys(array_filter(self::matrix(),
+            fn (array $role) => ($role['allowed'][$module] ?? 'off') !== 'off'));
     }
 
     public static function visible(string $module): bool

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Handoff;
 use App\Models\Lead;
 use App\Models\LeadStageEvent;
+use App\Support\DayAgenda;
 use App\Support\Pipeline;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -63,13 +64,13 @@ class HandoffCompletionController extends Controller
 
             $lead->update([
                 'stage' => 'client',
-                'stage_changed_at' => Carbon::today(),
+                'stage_changed_at' => DayAgenda::today(),
             ]);
 
             LeadStageEvent::create([
                 'lead_id' => $lead->id,
                 'stage' => 'client',
-                'entered_at' => Carbon::today(),
+                'entered_at' => DayAgenda::today(),
             ]);
 
             $project = filled($data['project_name'] ?? null) ? ' Proyek "'.$data['project_name'].'" sudah dibuat' : ' Client sudah diproses';

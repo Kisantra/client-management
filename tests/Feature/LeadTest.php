@@ -73,7 +73,7 @@ it('shows the team owner separately from the client contact and lead source', fu
 });
 
 it('defaults staff to their own leads on both views and honours a manual owner filter', function () {
-    $staff = User::factory()->create(['name' => 'Ayu Putri', 'access_role' => null, 'role' => 'Marketing']);
+    $staff = User::factory()->create(['name' => 'Ayu Putri', 'access_role' => 'staff', 'role' => 'Marketing']);
     $this->actingAs($staff);
     $mine = lead(['owner' => $staff->name, 'stage' => 'deal', 'value' => 9_000_000]);
     lead(['owner' => $staff->name, 'status' => Lead::CLOSED]);
@@ -949,9 +949,9 @@ it('keeps the last valid archive page after restoring the only lead on page two'
 });
 
 it('applies lead module permissions to the archive and to recovery', function (string $level, int $expected) {
-    $this->actingAs(User::factory()->create(['access_role' => null]));
+    $this->actingAs(User::factory()->create(['access_role' => 'staff']));
     $item = lead(['status' => Lead::CLOSED, 'closed_reason' => 'hilang_kontak']);
-    DB::table('role_permissions')->where('role', 'none')->update([
+    DB::table('role_permissions')->where('role', 'staff')->update([
         'permissions' => json_encode(['leads' => $level], JSON_THROW_ON_ERROR),
     ]);
     $this->get(route('leads.archive'))->assertStatus($expected);
@@ -1048,3 +1048,31 @@ it('still counts the month on the month\'s last day', function () {
 
     Carbon::setTestNow();
 });
+
+it('requires the same evidence on creation, edit and board moves and labels the stored files', function (string $stage) {
+    $data = [
+        'company' => 'Bukti Karya', 'pic' => 'Nina', 'channel' => 'web', 'service' => 'PPN',
+        'stage' => $stage, 'entered_at' => today()->toDateString(),
+    ];
+    $pdf = fn () => UploadedFile::fake()->create('dokumen.pdf', 50, 'application/pdf');
+    $this->post(route('leads.store'), $data)->assertSessionHasErrors('files');
+    expect(Lead::count())->toBe(0);
+    $this->post(route('leads.store'), $data + ['files' => [$pdf()]])->assertSessionHasNoErrors();
+    $created = Lead::sole();
+    expect($created->attachments()->sole()->stage)->toBe($stage);
+
+    $this->post(route('leads.update', $created), $data)->assertSessionHasNoErrors();
+    expect($created->attachments()->count())->toBe(1);
+
+    $lead = lead();
+    $data['company'] = $lead->company;
+    $url = route('leads.update', $lead);
+    $this->post($url, $data)->assertSessionHasErrors('files');
+    $this->post($url, $data + ['files' => ['']])->assertSessionHasErrors('files.0');
+    $this->post(route('leads.stage.store', $lead), ['stage' => $stage])->assertSessionHasErrors('files');
+    expect($lead->refresh()->stage)->toBe('lead')->and($lead->stageEvents()->count())->toBe(0);
+    $this->post($url, $data + ['files' => [$pdf()]])->assertSessionHasNoErrors();
+    expect($lead->refresh()->stage)->toBe($stage)
+        ->and($lead->stageEvents()->sole()->stage)->toBe($stage)
+        ->and($lead->attachments()->sole()->stage)->toBe($stage);
+})->with(['proposal', 'deal']);

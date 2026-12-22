@@ -47,10 +47,35 @@ class Pipeline
         return $at === false ? 0 : $at;
     }
 
-    /** The document a stage cannot be entered without, if it has one. */
+    /** @return array{label: string, hint: string}|null */
     public static function requirement(string $stage): ?array
     {
         return config('pipeline.requires_document')[$stage] ?? null;
+    }
+
+    /** @return array<string, list<string>> */
+    public static function fileRules(mixed $stage, ?string $from = null): array
+    {
+        $required = is_string($stage) && $stage !== $from && self::requirement($stage) !== null;
+
+        return [
+            'files' => [$required ? 'required' : 'nullable', 'array', 'list', 'max:10'],
+            'files.*' => ['required', 'file', 'max:10240', 'mimes:jpg,jpeg,png,webp,pdf'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    public static function fileMessages(mixed $stage): array
+    {
+        $label = self::requirement(is_string($stage) ? $stage : '')['label'] ?? 'Dokumen';
+
+        return [
+            'files.required' => $label.' wajib dilampirkan untuk tahap ini.',
+            'files.*.required' => 'Pilih berkas yang akan dilampirkan.',
+            'files.max' => 'Maksimal 10 berkas.',
+            'files.*.max' => 'Ukuran berkas maksimal 10 MB.',
+            'files.*.mimes' => 'Berkas harus JPG, PNG, WebP, atau PDF.',
+        ];
     }
 
     /** @return array<string, string> */
@@ -104,7 +129,12 @@ class Pipeline
             ->implode(' · ');
     }
 
-    /** JSON object keys may be reordered by MySQL. Keep one display order on all screens. */
+    /**
+     * JSON object keys may be reordered by MySQL. Keep one display order on all screens.
+     *
+     * @param  array<string, list<string>>  $choices
+     * @return array<string, list<string>>
+     */
     public static function orderedChoices(array $choices): array
     {
         return array_replace(array_intersect_key(self::serviceCatalog(), $choices), $choices);

@@ -55,7 +55,9 @@
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
-            "npx concurrently -c \"#93c5fd,#c4b5fd,#f472b6,#fdba74\" \"php artisan serve\" \"php artisan queue:listen --tries=1\" \"php artisan reverb:start\" \"npm run dev\" --names='server,queue,reverb,vite'"
+            "@putenv NEWS_SCHEDULED=false",
+            "@putenv WATCHPOST_HEARTBEAT=false",
+            "npx concurrently -c \"#93c5fd,#c4b5fd,#f472b6,#fdba74,#facc15\" \"php artisan serve\" \"php artisan queue:listen --tries=1\" \"php artisan reverb:start\" \"npm run dev\" \"php artisan schedule:work --whisper\" --names='server,queue,reverb,vite,schedule'"
         ],
         "lint": [
             "pint --parallel"

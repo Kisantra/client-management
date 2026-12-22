@@ -257,7 +257,7 @@ export default function Dashboard({
                         {hasNews && <HotNews edition={hotNews} />}
                     </DashboardPanels>
                     {showContent && !hasNews && <HotNews edition={null} />}
-                    <InstallHint />
+                    {Boolean(auth.user?.access_role) && <InstallHint />}
                 </div>
             </div>
             {can('tasks') && edit !== undefined && (
@@ -275,13 +275,15 @@ export default function Dashboard({
 // Independent stacks keep the next panel close when an adjacent queue expands.
 // On phones the wrappers dissolve and the original priority order takes over.
 function DashboardPanels({ children }: { children: ReactNode[] }) {
+    const { auth } = usePage().props;
     const panels = children.filter(Boolean);
 
     if (!panels.length) {
         return (
             <p className="text-sm text-muted-foreground">
-                Belum ada ringkasan untuk role kamu. Hubungi Admin jika perlu
-                akses ke modul lain.
+                {auth.user?.access_role
+                    ? 'Belum ada ringkasan untuk role kamu. Hubungi Admin jika perlu akses ke modul lain.'
+                    : 'Akunmu belum memiliki role. Hubungi Admin untuk mendapatkan akses kerja.'}
             </p>
         );
     }

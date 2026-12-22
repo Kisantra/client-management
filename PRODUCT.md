@@ -12,7 +12,8 @@ Tim digital marketing **in-house** pada **Kisantra**, firma konsultan perpajakan
 
 - **Akses tertutup untuk internal saja.** Client firma tidak pernah menyentuh sistem ini: tidak ada portal client, tidak ada share link publik, tidak ada akun eksternal. Semua yang login adalah anggota firma.
 - **Dua situasi pemakaian yang bergantian, bukan terpisah:** aplikasi ini adalah tempat kerja harian tim (buka pagi, lihat yang harus dikerjakan, update status) *sekaligus* alat evaluasi (melihat konten mana yang menghasilkan, siapa mengerjakan apa, client mana yang berjalan).
-- **Granularitas role/permission di dalam tim belum diputuskan.** Belum dikonfirmasi apakah ada pembedaan hak akses antara lead/manager dan anggota tim.
+- **Akses anggota.** Pendaftaran publik ditutup. Pengelola anggota dapat membuat akun melalui Anggota → Tambah Anggota. Tautan aktivasi disalin dan dibagikan secara pribadi, berlaku sekali pakai selama 60 menit. Pengelola juga bisa menentukan sandi awal.
+- **Hak akses.** Akun tanpa role hanya mendapat dashboard kosong dan pengaturan akun. Admin mengatur izin per modul untuk Direktur, Manager, dan Staf. Staf paling tinggi bisa melihat daftar anggota. Pengelola hanya dapat memberikan role sesuai batas izinnya.
 
 ## Product Purpose
 
@@ -64,13 +65,18 @@ Ads berbayar (Meta/Google) **tidak** termasuk lingkup yang dikonfirmasi saat ini
 
 **Stack yang sudah terpasang di repo** (bukan keputusan terbuka): Laravel 12 + Inertia, React 19 + TypeScript, Tailwind v4, shadcn/ui (style `new-york`, base color `neutral`), ikon Lucide. Autentikasi sudah lengkap via Fortify termasuk two-factor dan passkeys. Layout app shell (sidebar + header) dan halaman settings sudah ada. Domain model modul Leads sudah berjalan (`leads`, `lead_stage_events`, `lead_notes`, `lead_attachments`, `lead_follow_ups`), dengan tahap, batas mandek, dan aturan dokumen wajib dibaca dari `config/pipeline.php`. Halaman Client membaca lead di tahap Client aktif dari tabel yang sama. Modul Konten sudah berjalan (`contents`, `content_status_events`, dan `leads.content_id` yang menautkan lead ke konten yang membawanya), dengan daftar channel penerbit, content pillar, content type, status QA, dan batas tertahan dibaca dari `config/content.php`. Satu konten bisa tayang di beberapa channel sekaligus, jadi `contents.channels` adalah daftar, bukan satu nilai. Modul task dan tim belum punya model sama sekali.
 
+**Penanggung jawab.** Lead dan konten menyimpan ID akun PJ jika nama cocok dengan tepat satu akun. Nama historis tetap terbaca. Agenda pribadi dan pengingat menggunakan ID akun.
+
+**Bukti perubahan tahap.** Tahap Proposal memerlukan dokumen proposal dan tahap Deal memerlukan kontrak. Aturan berlaku saat membuat lead, mengubah tahap di formulir, dan memindahkan kartu. Mengedit data lain pada tahap yang sama tidak memerlukan unggahan ulang.
+
+**Pemulihan client.** Pengelola modul Leads dan Client dapat membuka Client → Terhapus untuk mengembalikan data beserta riwayat, lampiran, dan draf surat. Client dengan surat bernomor atau serah terima yang masih mengikat tetap terlindungi dari penghapusan.
+
 **Status penutup (dikonfirmasi):** selain enam tahap di atas, sebuah lead bisa **berhenti**. Ini bukan tahap ketujuh — lead yang berhenti tetap menyimpan tahap terakhirnya, supaya bisa dibaca di tahap mana lead biasanya gugur. Alasannya dicatat dan dibedakan karena maknanya berbeda: **ditolak** (client bilang tidak), **hilang kontak** (tidak ada kabar — ini juga sinyal soal tim, bukan cuma soal client), dan **belum butuh sekarang** (bisa dihubungi lagi nanti). Lead yang berhenti keluar dari papan, berhenti dihitung mandek, dan bisa dibuka lagi dengan hitungan hari mulai dari nol.
 
 **Cara membaca angka performa (dikonfirmasi oleh data):** sebaran interaksi akun ini sangat timpang — satu konten giveaway menguasai 70% dari seluruh interaksi dua bulan. Karena itu angka utama di halaman Performa adalah **median**, bukan rata-rata, dan rata-ratanya ditampilkan di sebelahnya. Jarak antara keduanya adalah temuannya, bukan gangguan yang perlu disembunyikan.
 
 **Belum diputuskan (jangan diisi dengan tebakan):**
 
-- Pembagian role dan hak akses di dalam tim.
 - Jenis layanan firma yang dijual dan apakah perlu dicatat per client.
 - Field spesifik data client (mis. NPWP, badan usaha, periode kontrak).
 - Urutan prioritas integrasi API.

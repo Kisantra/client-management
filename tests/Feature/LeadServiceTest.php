@@ -80,7 +80,7 @@ it('groups migrated subservices with the parent and allows saving old custom tex
     $current = Lead::create($this->fields + [
         'service' => 'PPN', 'service_choices' => ['Pajak' => ['PPN']], 'stage_changed_at' => today(),
     ]);
-    $this->post(route('leads.store'), $this->fields + ['services' => [['main' => 'Pajak']]])->assertSessionHasNoErrors();
+    $this->post(route('leads.store'), [...$this->fields, 'company' => 'Cahaya', 'services' => [['main' => 'Pajak']]])->assertSessionHasNoErrors();
     $this->get(route('leads', ['grup' => 'layanan']))->assertInertia(fn ($page) => $page
         ->has('groups', 1)->where('groups.0.key', 'Pajak')->where('groups.0.count', 2));
     $current->update(['service' => 'Layanan khusus lama', 'service_choices' => null]);

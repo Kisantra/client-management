@@ -159,10 +159,16 @@ class HandleInertiaRequests extends Middleware
              | looking, and how much of it is still unread. Reverb pushes the
              | live update; this is what a fresh page load starts from.
              */
-            'notifications' => fn () => (RolePermissions::visible('content') || RolePermissions::visible('leads')) ? [
-                ...NotificationFeed::page($request->user()),
-                'unread' => NotificationFeed::visible($request->user())->whereNull('read_at')->count(),
-            ] : null,
+            'notifications' => function () use ($request) {
+                $user = $request->user();
+                $categories = $user ? NotificationFeed::categories($user) : [];
+
+                return $categories ? [
+                    ...NotificationFeed::page($user),
+                    'unread' => NotificationFeed::visible($user)->whereNull('read_at')->count(),
+                    'categories' => $categories,
+                ] : null;
+            },
 
         ];
     }

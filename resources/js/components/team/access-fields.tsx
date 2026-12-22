@@ -97,7 +97,7 @@ export function AccessFields({
             >
                 {access
                     ? 'Izin mengikuti pengaturan role. Kamu hanya bisa memilih role dengan izin yang sama atau lebih terbatas.'
-                    : 'Izin mengikuti pengaturan Tanpa role. Anggota tidak bisa mengelola akun tim.'}
+                    : 'Tanpa role, anggota hanya bisa membuka profil dan dashboard kosong sampai diberi akses.'}
             </p>
         </div>
     );

@@ -25,11 +25,12 @@ it('exposes the permission editor only to admins while preserving existing acces
     $this->get(route('team'))->assertInertia(fn ($page) => $page
         ->has('rolePermissions.modules', 8)
         ->where('permissions.team', 'manage')
-        ->where('rolePermissions.roles.none.allowed.team', 'view'));
+        ->where('rolePermissions.roles.none.allowed.team', 'off')
+        ->where('rolePermissions.roles.staff.allowed.team', 'view'));
     foreach ([$this->director, $this->manager, $this->member] as $actor) {
         $this->actingAs($actor)->get(route('team'))->assertInertia(fn ($page) => $page
             ->where('rolePermissions', null)
-            ->where('canManage', $actor->access_role !== null)
+            ->where('canManage', $actor->access_role !== 'staff')
             ->where('permissions.leads', 'manage'));
         $this->patch($this->url, ['revision' => 0, 'permissions' => $this->defaults])->assertForbidden();
     }
@@ -42,7 +43,7 @@ it('validates every module and rejects elevation, bad dependencies and stale wri
         $this->patch($this->url, ['permissions' => $bad + $this->defaults, 'revision' => 0])->assertSessionHasErrors();
     }
     $this->patch($this->url, ['permissions' => ['leads' => 'manage'], 'revision' => 0])->assertSessionHasErrors();
-    $this->patch(route('team.permissions.update', 'none'), ['permissions' => $this->defaults, 'revision' => 0])->assertSessionHasErrors('permissions.team');
+    $this->patch(route('team.permissions.update', 'staff'), ['permissions' => $this->defaults, 'revision' => 0])->assertSessionHasErrors('permissions.team');
 
     $this->patch($this->url, ['permissions' => ['team' => 'view'] + $this->defaults, 'revision' => 0])->assertRedirectToRoute('team');
     $this->patch($this->url, ['permissions' => $this->defaults, 'revision' => 0])->assertSessionHasErrors('revision');
@@ -66,7 +67,7 @@ it('prevents an account manager from granting or taking over stronger roles and 
         $this->delete(route('team.destroy', $stronger), ['handover' => 'keep'])->assertForbidden();
     }
     $this->patch(route('team.update', $this->manager), ['access_role' => 'admin'])->assertForbidden();
-    $this->patch(route('team.update', $this->manager), ['access_role' => null])->assertForbidden();
+    $this->patch(route('team.update', $this->manager), ['access_role' => 'staff'])->assertForbidden();
     $this->post(route('team.store'), ['name' => 'Baru', 'email' => 'new@example.test', 'password' => 'password', 'access_role' => 'direktur'])->assertForbidden();
     expect(User::count())->toBe(4);
 });
@@ -126,14 +127,14 @@ it('checks linked mutations from leads and letters', function () {
     expect(Letter::count())->toBe(1);
 });
 
-it('can turn every module off for unassigned accounts and removes their shared data and agenda', function () {
-    $this->patch(route('team.permissions.update', 'none'), [
-        'permissions' => array_fill_keys(array_keys($this->defaults), 'off'), 'revision' => 0,
-    ])->assertSessionHasNoErrors();
+it('locks unassigned accounts to the empty dashboard and profile even with old stored permissions', function () {
+    DB::table('role_permissions')->where('role', 'none')->update(['permissions' => json_encode($this->defaults)]);
+    $this->patch('/team/permissions/none', ['permissions' => $this->defaults, 'revision' => 0])->assertNotFound();
+    $this->member->forceFill(['access_role' => null])->save();
     $this->actingAs($this->member)->get(route('dashboard'))->assertInertia(fn ($page) => $page
         ->where('team', [])->where('notifications', null)->where('summary', [])
         ->where('agenda.members', [])->where('agenda.items', [])->where('permissions.tasks', 'off'));
-    foreach (['team', 'leads', 'clients', 'content', 'content.news', 'content.ideas', 'notifications.feed', 'letters', 'activity', 'report', 'performance', 'tasks'] as $route) {
+    foreach (['install.qr', 'team', 'leads', 'clients', 'content', 'content.news', 'content.ideas', 'notifications.feed', 'letters', 'activity', 'report', 'performance', 'tasks'] as $route) {
         $this->get(route($route))->assertForbidden();
     }
     $this->get(route('profile.edit'))->assertOk();

@@ -5,6 +5,10 @@ import { toast } from 'sonner';
 import { AttachmentField } from '@/components/leads/attachment-field';
 import type { Attachment } from '@/components/leads/attachment-field';
 import { ChannelIcon } from '@/components/leads/channel-icon';
+import {
+    DuplicateNotice,
+    DuplicateReview,
+} from '@/components/leads/duplicate-review';
 import { Field, FormSection } from '@/components/leads/form-field';
 import type { OfficePoint } from '@/components/leads/office-coordinates';
 import { OfficeLocation } from '@/components/leads/office-location';
@@ -15,6 +19,8 @@ import {
     servicePayload,
 } from '@/components/leads/service-selection';
 import { STAGE_DOT } from '@/components/leads/stage-mark';
+import { useLeadDuplicates } from '@/components/leads/use-lead-duplicates';
+import type { DuplicateCheck } from '@/components/leads/use-lead-duplicates';
 import { useOfficeLocation } from '@/components/leads/use-office-location';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -40,11 +46,14 @@ import {
     contractLength,
     shortRupiah,
     SIGNED_STAGES,
-    TODAY,
 } from '@/data/leads';
 import type { OfficePrecision, ServiceChoices } from '@/data/leads';
 import { usePermissions } from '@/hooks/use-permissions';
-import { usePipeline, useStageLabels } from '@/hooks/use-pipeline';
+import {
+    useFollowUpPlan,
+    usePipeline,
+    useStageLabels,
+} from '@/hooks/use-pipeline';
 import { cn } from '@/lib/utils';
 import { clients, leads } from '@/routes';
 import { store as leadsStore, update as leadsUpdate } from '@/routes/leads';
@@ -171,13 +180,14 @@ export function LeadForm({
     offer?: string | null;
 }) {
     const can = usePermissions();
-    const { stages } = usePipeline();
+    const { stages, requirements } = usePipeline();
+    const today = asDate(useFollowUpPlan().today);
     const stageLabels = useStageLabels();
 
     /* The real team, shared on every page: accounts plus the names the work
        already carries. A hardcoded list would go stale the day somebody joins. */
     const team = (usePage<SharedProps>().props.team ?? []).filter(
-        (member) => member.assignable || member.name === lead?.owner,
+        (member) => member.canOwnLead || member.name === lead?.owner,
     );
 
     const [entity, setEntity] = useState(lead?.entity ?? '');
@@ -187,6 +197,11 @@ export function LeadForm({
     const [role, setRole] = useState(lead?.picRole ?? '');
     const [phone, setPhone] = useState(lead?.phone ?? '');
     const [email, setEmail] = useState(lead?.email ?? '');
+    const duplicates = useLeadDuplicates(
+        { company, email, phone, npwp },
+        lead?.id,
+    );
+    const [review, setReview] = useState<DuplicateCheck | null>(null);
 
     const location = useOfficeLocation(lead);
     const {
@@ -222,7 +237,7 @@ export function LeadForm({
         () => initialSource(lead).custom,
     );
     const [entryAt, setEntryAt] = useState<Date | undefined>(
-        lead ? asDate(lead.enteredAt) : TODAY,
+        lead ? asDate(lead.enteredAt) : today,
     );
     const [dateOpen, setDateOpen] = useState(false);
 
@@ -251,9 +266,10 @@ export function LeadForm({
 
     /* Only a signed client has a contract; before that the section stays
        hidden, and nothing it held is sent. */
+    const evidence = stage !== lead?.stage ? requirements[stage] : undefined;
     const signed = SIGNED_STAGES.includes(stage);
     const months = signed ? Number(contractMonths) : 0;
-    const startDate = contractStart ?? (lead ? TODAY : (entryAt ?? TODAY));
+    const startDate = contractStart ?? (lead ? today : (entryAt ?? today));
     const fullName = company ? `${entity} ${company}`.trim() : '';
 
     /*
@@ -338,7 +354,7 @@ export function LeadForm({
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
 
-        if (location.loading) {
+        if (location.loading || saving || review) {
             return;
         }
 
@@ -363,6 +379,11 @@ export function LeadForm({
 
         if (email && !/^\S+@\S+\.\S+$/.test(email)) {
             next.email = 'Format email belum benar.';
+        }
+
+        if (evidence && !attachments.length) {
+            next.files = evidence.label + ' wajib dilampirkan untuk tahap ini.';
+            document.getElementById('attachments')?.focus();
         }
 
         setErrors(next);
@@ -390,7 +411,20 @@ export function LeadForm({
             return;
         }
 
+        if (duplicates.result) {
+            setReview(duplicates.result);
+
+            return;
+        }
+
+        save();
+    };
+
+    const save = (confirmation?: string) => {
+        setReview(null);
+        let receivedMatches = false;
         const payload = {
+            duplicate_confirmation: confirmation ?? '',
             entity,
             company: company.trim(),
             pic: pic.trim(),
@@ -406,7 +440,7 @@ export function LeadForm({
             channel,
             source: resolvedSource,
             content_id: contentId ?? '',
-            entered_at: toIso(entryAt ?? TODAY),
+            entered_at: toIso(entryAt ?? today),
             ...(selected.length
                 ? { services: servicePayload(services, selected) }
                 : { service: legacyService }),
@@ -427,9 +461,27 @@ export function LeadForm({
                 forceFormData: true,
                 onStart: () => setSaving(true),
                 onFinish: () => setSaving(false),
+                onFlash: (flash) => {
+                    // The live lookup can miss a record created just before this save.
+                    if (flash.leadDuplicates) {
+                        const latest = flash.leadDuplicates as DuplicateCheck;
+                        receivedMatches = true;
+                        duplicates.updateFromSave(latest);
+                        setReview(latest);
+                    }
+                },
                 onError: (serverErrors) => {
+                    if (serverErrors.duplicates && receivedMatches) {
+                        return;
+                    }
+
                     setErrors({
                         ...serverErrors,
+                        files:
+                            serverErrors.files ??
+                            Object.entries(serverErrors).find(([key]) =>
+                                key.startsWith('files.'),
+                            )?.[1],
                         service:
                             serverErrors.service ??
                             Object.entries(serverErrors).find(
@@ -566,6 +618,7 @@ export function LeadForm({
                             >
                                 <Input
                                     id="company"
+                                    maxLength={120}
                                     value={company}
                                     onChange={(event) =>
                                         setCompany(event.target.value)
@@ -618,6 +671,7 @@ export function LeadForm({
                             >
                                 <Input
                                     id="phone"
+                                    maxLength={40}
                                     type="tel"
                                     inputMode="tel"
                                     value={phone}
@@ -636,6 +690,7 @@ export function LeadForm({
                             >
                                 <Input
                                     id="email"
+                                    maxLength={120}
                                     type="email"
                                     value={email}
                                     onChange={(event) =>
@@ -658,6 +713,7 @@ export function LeadForm({
                             >
                                 <Input
                                     id="npwp"
+                                    maxLength={30}
                                     inputMode="numeric"
                                     value={npwp}
                                     onChange={(event) =>
@@ -667,6 +723,8 @@ export function LeadForm({
                                     aria-describedby="npwp-hint"
                                 />
                             </Field>
+
+                            <DuplicateNotice {...duplicates} />
                         </FormSection>
 
                         <OfficeLocation
@@ -832,7 +890,7 @@ export function LeadForm({
                                                 setEntryAt(date);
                                                 setDateOpen(false);
                                             }}
-                                            disabled={{ after: TODAY }}
+                                            disabled={{ after: today }}
                                             defaultMonth={entryAt}
                                             autoFocus
                                         />
@@ -953,19 +1011,43 @@ export function LeadForm({
                             {can('leads') && (
                                 <Field
                                     id="attachments"
-                                    label="Lampiran"
-                                    optional
+                                    label={evidence?.label ?? 'Lampiran'}
+                                    optional={!evidence}
                                     className="sm:col-span-2"
+                                    error={errors.files}
                                     hint={
-                                        lead
-                                            ? 'Berkas baru masuk sebagai catatan; lampiran lama tetap di halaman lead.'
-                                            : undefined
+                                        evidence?.hint ??
+                                        (lead
+                                            ? 'Berkas baru masuk sebagai catatan. Lampiran lama tetap di halaman lead.'
+                                            : undefined)
                                     }
                                 >
-                                    <AttachmentField
-                                        items={attachments}
-                                        onChange={setAttachments}
-                                    />
+                                    <div
+                                        tabIndex={-1}
+                                        id="attachments"
+                                        className="scroll-mt-24 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+                                        aria-describedby={
+                                            errors.files
+                                                ? 'attachments-error'
+                                                : undefined
+                                        }
+                                    >
+                                        <AttachmentField
+                                            hint={
+                                                evidence
+                                                    ? 'PDF, JPG, PNG, atau WebP · Maksimal 10 MB per berkas'
+                                                    : undefined
+                                            }
+                                            items={attachments}
+                                            onChange={(items) => {
+                                                setAttachments(items);
+                                                setErrors((prev) => ({
+                                                    ...prev,
+                                                    files: undefined,
+                                                }));
+                                            }}
+                                        />
+                                    </div>
                                 </Field>
                             )}
                         </FormSection>
@@ -978,14 +1060,25 @@ export function LeadForm({
                                 id="stage"
                                 label={lead ? 'Tahap' : 'Tahap awal'}
                                 hint={
-                                    lead
-                                        ? 'Mengubah tahap di sini mencatat perpindahan hari ini.'
-                                        : creatingClient
-                                          ? 'Kerja samanya sudah berjalan, jadi langsung Client aktif. Turunkan kalau ternyata masih proses.'
-                                          : 'Biasanya Lead. Naikkan kalau sudah pernah dihubungi.'
+                                    evidence
+                                        ? `Lampirkan ${evidence.label.toLowerCase()} di bagian sebelumnya.`
+                                        : lead
+                                          ? 'Mengubah tahap di sini mencatat perpindahan hari ini.'
+                                          : creatingClient
+                                            ? 'Kerja samanya sudah berjalan, jadi langsung Client aktif. Turunkan kalau ternyata masih proses.'
+                                            : 'Biasanya Lead. Naikkan kalau sudah pernah dihubungi.'
                                 }
                             >
-                                <Select value={stage} onValueChange={setStage}>
+                                <Select
+                                    value={stage}
+                                    onValueChange={(value) => {
+                                        setStage(value);
+                                        setErrors((prev) => ({
+                                            ...prev,
+                                            files: undefined,
+                                        }));
+                                    }}
+                                >
                                     <SelectTrigger
                                         id="stage"
                                         className="w-full"
@@ -1372,6 +1465,14 @@ export function LeadForm({
                     </Button>
                 </div>
             </form>
+            {review && (
+                <DuplicateReview
+                    result={review}
+                    editing={Boolean(lead)}
+                    onCancel={() => setReview(null)}
+                    onConfirm={save}
+                />
+            )}
         </>
     );
 }

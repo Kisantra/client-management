@@ -5,6 +5,7 @@ use App\Models\Lead;
 use App\Models\LeadNote;
 use App\Models\Task;
 use App\Models\User;
+use App\Support\RolePermissions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Passkeys\Passkey;
@@ -191,6 +192,27 @@ it('keeps the password when the edit leaves it blank, and refuses a taken name',
 
     $this->patch(route('team.update', $sari), ['name' => 'Dimas', 'email' => $sari->email])
         ->assertSessionHasErrors('name');
+});
+
+it('keeps ownership intact when the recipient cannot open every transferred module', function () {
+    $sari = User::factory()->create(['name' => 'Sari']);
+    $dimas = User::factory()->create(['name' => 'Dimas', 'access_role' => 'staff']);
+    $piece = teamPiece('Sari', 'review', '2026-08-25');
+    $lead = teamLead('Sari');
+    teamLead('PJ Rahasia');
+
+    $this->patch(route('team.permissions.update', 'staff'), [
+        'revision' => 0,
+        'permissions' => ['content' => 'manage'] + array_fill_keys(array_keys(RolePermissions::defaults('staff')), 'off'),
+    ])->assertSessionHasNoErrors();
+    $this->delete(route('team.destroy', $sari), ['handover' => 'give', 'to' => $dimas->name])
+        ->assertSessionHasErrors('to');
+    $this->assertModelExists($sari);
+    expect($piece->fresh()->owner_id)->toBe($sari->id)
+        ->and($lead->fresh()->owner_id)->toBe($sari->id);
+
+    $this->actingAs($dimas)->get(route('dashboard'))->assertInertia(fn ($page) => $page
+        ->where('team', fn ($team) => ! collect($team)->pluck('name')->contains('PJ Rahasia')));
 });
 
 it('removes an account and hands its work to a teammate', function () {
@@ -411,4 +433,43 @@ it('blocks disabled accounts across sign-in paths and allows sign-in after react
     $this->post(route('logout'));
     $this->post(route('login'), $credentials)->assertSessionHasNoErrors();
     $this->assertAuthenticatedAs($user);
+});
+
+it('keeps PJ links stable through profile changes, handover and reuse of a name', function () {
+    $account = User::factory()->create(['name' => 'Nia']);
+    $next = User::factory()->create(['name' => 'Dian']);
+    $lead = teamLead('Nia');
+    $note = $lead->notes()->create(['author' => 'Nia', 'body' => 'Sudah ditelepon.']);
+    $piece = teamPiece('Nia', 'draft', '2026-08-20');
+    expect($lead->ownerAccount->is($account))->toBeTrue()
+        ->and($piece->owner_id)->toBe($account->id);
+    $this->actingAs($account)->patch(route('profile.update'), [
+        'name' => 'Nia Dewi', 'email' => $account->email,
+    ])->assertSessionHasNoErrors();
+    expect($note->refresh()->author)->toBe('Nia')
+        ->and($lead->refresh()->owner)->toBe('Nia Dewi')
+        ->and($piece->refresh()->owner)->toBe('Nia Dewi')
+        ->and($lead->owner_id)->toBe($account->id);
+    $this->actingAs($this->actor)->delete(route('team.destroy', $account), [
+        'handover' => 'give', 'to' => $next->name,
+    ])->assertSessionHasNoErrors();
+    expect($lead->refresh()->owner_id)->toBe($next->id)
+        ->and($piece->refresh()->owner_id)->toBe($next->id);
+    $this->delete(route('team.destroy', $next), ['handover' => 'keep'])->assertSessionHasNoErrors();
+    $replacement = User::factory()->create(['name' => 'Dian']);
+    $lead->update(['company' => 'Masih Sama']);
+    expect($lead->refresh()->owner)->toBe('Dian')->and($piece->refresh()->owner)->toBe('Dian')
+        ->and($lead->owner_id)->toBeNull()->and($piece->owner_id)->toBeNull();
+    $this->actingAs($replacement)->get(route('leads'))->assertInertia(fn ($page) => $page->where('rows.total', 0));
+});
+
+it('links a historical PJ explicitly when inviting them from the team list', function () {
+    $lead = teamLead('Nia');
+    $piece = teamPiece('Nia', 'draft', '2026-08-20');
+    expect($lead->owner_id)->toBeNull()->and($piece->owner_id)->toBeNull();
+    $this->post(route('team.store'), [
+        'name' => 'Nia', 'invite' => true, 'link_owner' => true, 'email' => 'nia@example.test', 'access_role' => 'staff',
+    ])->assertSessionHasNoErrors();
+    $account = User::whereName('Nia')->sole();
+    expect($lead->refresh()->owner_id)->toBe($account->id)->and($piece->refresh()->owner_id)->toBe($account->id);
 });

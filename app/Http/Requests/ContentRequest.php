@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Content;
 use App\Support\ContentPlan;
 use App\Support\Team;
 use Illuminate\Foundation\Http\FormRequest;
@@ -13,8 +14,12 @@ use Illuminate\Validation\Rule;
  */
 class ContentRequest extends FormRequest
 {
+    /** @return array<string, list<mixed>> */
     public function rules(): array
     {
+        /** @var Content|null $content */
+        $content = $this->route('content');
+
         return [
             'title' => ['required', 'string', 'max:140'],
             // One piece, one or more channels.
@@ -27,7 +32,7 @@ class ContentRequest extends FormRequest
             'scheduled_time' => ['nullable', 'date_format:H:i'],
             'status' => ['required', Rule::in(ContentPlan::keys())],
             'published_at' => ['nullable', 'date'],
-            'owner' => ['nullable', 'string', 'max:80', Team::availableOwner($this->route('content')?->owner)],
+            'owner' => ['nullable', 'string', 'max:80', Team::availableOwner('content', $content?->owner)],
             'brief' => ['nullable', 'string', 'max:3000'],
             'reference_url' => ['nullable', 'url', 'max:2048'],
             'caption' => ['nullable', 'string', 'max:8000'],
@@ -75,7 +80,10 @@ class ContentRequest extends FormRequest
      */
     public function links(): array
     {
-        return collect($this->validated('links') ?? [])
+        /** @var array<string, string|null> $links */
+        $links = $this->validated('links') ?? [];
+
+        return collect($links)
             ->map(fn (?string $url) => trim((string) $url))
             ->filter()
             ->all();

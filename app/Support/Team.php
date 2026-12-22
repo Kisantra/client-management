@@ -29,16 +29,18 @@ class Team
     private const SIGNED = ['lead_notes', 'content_status_events', 'content_ideas', 'content_comments'];
 
     /**
-     * @return array<int, array{name: string, hasAccount: bool, assignable: bool, active: int}>
+     * @return array<int, array{name: string, hasAccount: bool, assignable: bool, canOwnLead: bool, active: int}>
      */
     public static function members(): array
     {
-        $accounts = User::query()->orderBy('name')->pluck('is_active', 'name');
+        $accounts = User::query()->orderBy('name')->get(['name', 'access_role', 'is_active'])->keyBy('name');
+        $eligible = fn (string $name, string $module) => ! $accounts->has($name)
+            || (RolePermissions::forUser($accounts->get($name))[$module] ?? 'off') !== 'off';
 
         /* How much unfinished content each name is holding — the one load
            figure the app can state truthfully today. There is no capacity to
            measure it against yet, so none is invented. */
-        $load = Content::query()
+        $load = ! RolePermissions::visible('content') ? collect() : Content::query()
             ->where('status', '!=', Content::PUBLISHED)
             ->whereNotNull('owner')
             ->where('owner', '!=', '')
@@ -47,12 +49,13 @@ class Team
             ->groupBy('owner')
             ->pluck('total', 'owner');
 
-        return self::names($accounts->keys())
+        return self::names($accounts->keys(), RolePermissions::visible('content'), RolePermissions::visible('leads'))
             ->map(fn (string $name) => [
                 'name' => $name,
                 'hasAccount' => $accounts->has($name),
-                'assignable' => (bool) $accounts->get($name, true),
-                'active' => RolePermissions::visible('content') ? (int) ($load[$name] ?? 0) : 0,
+                'assignable' => $eligible($name, 'content'),
+                'canOwnLead' => $eligible($name, 'leads'),
+                'active' => (int) ($load[$name] ?? 0),
             ])
             ->sortBy([['hasAccount', 'desc'], ['name', 'asc']])
             ->values()
@@ -73,13 +76,17 @@ class Team
         }
     }
 
-    /** Keep historical assignments editable while refusing new work for inactive accounts. */
-    public static function availableOwner(?string $current = null): \Closure
+    /** Preserve historical names, but do not route new work to accounts without access. */
+    public static function availableOwner(string $module, ?string $current = null): \Closure
     {
-        return static function (string $attribute, mixed $value, \Closure $fail) use ($current): void {
-            if (is_string($value) && $value !== $current &&
-                User::where('name', $value)->where('is_active', false)->exists()) {
-                $fail('Akun ini nonaktif. Pilih penanggung jawab lain.');
+        return static function (string $attribute, mixed $value, \Closure $fail) use ($module, $current): void {
+            if (! is_string($value) || $value === $current) {
+                return;
+            }
+
+            $account = User::where('name', $value)->first();
+            if ($account && (RolePermissions::forUser($account)[$module] ?? 'off') === 'off') {
+                $fail('Akun ini tidak memiliki akses ke modul terkait. Pilih penanggung jawab lain.');
             }
         };
     }
@@ -99,35 +106,43 @@ class Team
     {
         return [
             'content' => Content::query()->where('owner', $name)->count(),
-            'leads' => Lead::query()->where('owner', $name)->count(),
+            'leads' => Lead::withTrashed()->where('owner', $name)->count(),
         ];
     }
 
-    /**
-     * A new name, everywhere the old one was written.
-     *
-     * The app ties a person to their work by the exact name, so a rename that
-     * touched only the account would quietly orphan everything they hold —
-     * and every note they wrote would go on being signed by somebody who, as
-     * far as the app can tell, no longer exists.
-     *
-     * @return array{content: int, leads: int}
-     */
-    public static function rename(string $from, string $to): array
+    public static function ownerId(?string $name): ?int
+    {
+        if (blank($name)) {
+            return null;
+        }
+
+        $ids = User::where('name', $name)->limit(2)->pluck('id');
+
+        return $ids->count() === 1 ? $ids->first() : null;
+    }
+
+    /** Link work explicitly claimed through the PJ account creation form. */
+    public static function linkOwner(User $account): void
+    {
+        foreach (['contents', 'leads'] as $table) {
+            DB::table($table)->whereNull('owner_id')->where('owner', $account->name)
+                ->update(['owner_id' => $account->id]);
+        }
+    }
+
+    /** @return array{content: int, leads: int} */
+    public static function rename(string $from, string $to, ?User $account = null): array
     {
         if ($from === $to) {
             return ['content' => 0, 'leads' => 0];
         }
 
-        return DB::transaction(function () use ($from, $to) {
+        return DB::transaction(function () use ($from, $to, $account) {
             foreach (self::SIGNED as $table) {
                 DB::table($table)->where('author', $from)->update(['author' => $to]);
             }
 
-            return [
-                'content' => DB::table('contents')->where('owner', $from)->update(['owner' => $to]),
-                'leads' => DB::table('leads')->where('owner', $from)->update(['owner' => $to]),
-            ];
+            return self::updateOwnership($from, $account, ['owner' => $to]);
         });
     }
 
@@ -139,23 +154,42 @@ class Team
      *
      * @return array{content: int, leads: int}
      */
-    public static function handOver(string $from, ?string $to): array
+    public static function handOver(string $from, ?string $to, ?User $account = null): array
     {
-        return DB::transaction(fn () => [
-            'content' => DB::table('contents')->where('owner', $from)->update(['owner' => $to]),
-            'leads' => DB::table('leads')->where('owner', $from)->update(['owner' => $to]),
-        ]);
+        return DB::transaction(fn () => self::updateOwnership($from, $account, [
+            'owner' => $to, 'owner_id' => self::ownerId($to),
+        ]));
+    }
+
+    /** Self-service profile edits may only change labels on linked records. */
+    public static function syncOwnerLabel(User $account): void
+    {
+        self::updateOwnership($account->name, $account, ['owner' => $account->name]);
+    }
+
+    /**
+     * @param  array{owner: ?string, owner_id?: ?int}  $changes
+     * @return array{content: int, leads: int}
+     */
+    private static function updateOwnership(string $from, ?User $account, array $changes): array
+    {
+        $update = fn (string $table) => DB::table($table)
+            ->where('owner_id', $account?->id)
+            ->when(! $account, fn ($query) => $query->where('owner', $from))
+            ->update($changes);
+
+        return ['content' => $update('contents'), 'leads' => $update('leads')];
     }
 
     /**
      * @param  Collection<int, string>  $accounts
      * @return Collection<int, string>
      */
-    private static function names(Collection $accounts): Collection
+    private static function names(Collection $accounts, bool $includeContent = true, bool $includeLeads = true): Collection
     {
         return $accounts
-            ->merge(self::owners(Content::query()))
-            ->merge(self::owners(Lead::query()))
+            ->merge($includeContent ? self::owners(Content::query()) : [])
+            ->merge($includeLeads ? self::owners(Lead::query()) : [])
             ->filter(fn (?string $name) => filled($name))
             ->unique()
             ->values();

@@ -11,6 +11,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -148,7 +150,9 @@ class TeamController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100', 'unique:users,name'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8'],
+            'invite' => ['sometimes', 'boolean'],
+            'link_owner' => ['sometimes', 'boolean'],
+            'password' => ['exclude_if:invite,true', 'required', 'string', 'min:8'],
             'role' => ['nullable', 'string', 'max:60'],
             'access_role' => ['nullable', 'string', Rule::in(array_keys(User::ACCESS_ROLES))],
         ], [
@@ -162,27 +166,37 @@ class TeamController extends Controller
 
         abort_unless(RolePermissions::canDelegate($request->user(), $validated['access_role'] ?? null), 403);
 
-        $user = User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => $validated['password'],
-        ]);
+        $invite = $request->boolean('invite');
+        $user = DB::transaction(function () use ($validated, $invite) {
+            $user = User::create([
+                'name' => $validated['name'],
+                'email' => $validated['email'],
+                'password' => $invite ? Str::password(48) : $validated['password'],
+            ]);
+            $user->forceFill([
+                'role' => trim((string) ($validated['role'] ?? '')) ?: null,
+                'access_role' => $validated['access_role'] ?? null,
+                'email_verified_at' => now(),
+            ])->save();
 
-        /*
-         | Set apart from create: role sits outside mass-assignment defaults
-         | of the auth flows, and a teammate added by hand is vouched for, so
-         | the address counts as verified from day one.
-         */
-        $user->forceFill([
-            'role' => trim((string) ($validated['role'] ?? '')) ?: null,
-            'access_role' => $validated['access_role'] ?? null,
-            'email_verified_at' => now(),
-        ])->save();
+            if ($validated['link_owner'] ?? false) {
+                Team::linkOwner($user);
+            }
 
-        $this->toast(
-            $validated['name'].' masuk daftar anggota',
-            'Akunnya bisa dipakai masuk dengan email '.$validated['email'].'.',
-        );
+            if ($invite) {
+                $token = Password::broker()->createToken($user);
+                Inertia::flash('activation', [
+                    'url' => route('password.reset', ['token' => $token, 'email' => $user->email], absolute: false),
+                    'minutes' => config('auth.passwords.users.expire'),
+                ]);
+            }
+
+            return $user;
+        });
+
+        $this->toast($user->name.' masuk daftar anggota', $invite
+            ? 'Bagikan tautan aktivasi langsung kepada anggota ini.'
+            : 'Akunnya bisa dipakai masuk dengan email '.$user->email.'.');
 
         return to_route('team');
     }
@@ -257,7 +271,7 @@ class TeamController extends Controller
 
             $user->save();
 
-            return Team::rename($from, $to);
+            return Team::rename($from, $to, $user);
         });
 
         $this->toast('Data '.$to.' diperbarui', $this->renamed($from, $to, $moved));
@@ -323,8 +337,8 @@ class TeamController extends Controller
         $moved = DB::transaction(function () use ($user, $validated, $name) {
             Team::ensureManagerRemains($user, 'member');
             $moved = match ($validated['handover']) {
-                'give' => Team::handOver($name, $validated['to']),
-                'clear' => Team::handOver($name, null),
+                'give' => Team::handOver($name, $validated['to'], $user),
+                'clear' => Team::handOver($name, null, $user),
                 default => ['content' => 0, 'leads' => 0],
             };
 
@@ -397,6 +411,8 @@ class TeamController extends Controller
                 'email_verified_at' => now(),
             ])->save();
 
+            Team::linkOwner($user);
+
             return [$moved, $user];
         });
 
@@ -431,18 +447,23 @@ class TeamController extends Controller
         return back();
     }
 
-    /** @return array<int, string> Every roster name but this one. */
+    /** @return array<int, string> Recipients who can open all the transferred work. */
     private function others(string $name): array
     {
-        return array_values(array_diff(Team::roster(), [$name], User::where('is_active', false)->pluck('name')->all()));
+        $held = Team::holdings($name);
+
+        return collect(Team::members())
+            ->reject(fn (array $member) => $member['name'] === $name
+                || ($held['content'] && ! $member['assignable'])
+                || ($held['leads'] && ! $member['canOwnLead'])
+                || (! $member['assignable'] && ! $member['canOwnLead']))
+            ->pluck('name')->all();
     }
 
     /** @return array<int, string> Roster names with no account behind them. */
     private function pjOnly(): array
     {
-        $accounts = User::query()->pluck('name')->all();
-
-        return array_values(array_diff(Team::roster(), $accounts));
+        return collect(Team::members())->where('hasAccount', false)->pluck('name')->all();
     }
 
     /** @return array<string, string> */
@@ -451,7 +472,7 @@ class TeamController extends Controller
         return [
             'handover.required' => 'Pilih apa yang terjadi pada pekerjaannya.',
             'to.required_if' => 'Pilih anggota yang menerima pekerjaannya.',
-            'to.in' => 'Anggota penerima tidak ada di daftar.',
+            'to.in' => 'Pilih anggota yang punya akses ke semua pekerjaan yang dialihkan.',
         ];
     }
 

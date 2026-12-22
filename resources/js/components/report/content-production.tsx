@@ -89,8 +89,8 @@ export function ContentProduction({
             title="Produksi konten"
             description={
                 view === 'channel'
-                    ? 'Satu konten di dua channel dihitung di keduanya: dibuat sekali, tayang dua kali.'
-                    : 'Dihitung dari tanggal tayang yang dijadwalkan pada periode ini.'
+                    ? 'Konten lintas channel dihitung di setiap channel.'
+                    : 'Berdasarkan jadwal dalam periode ini.'
             }
             action={
                 empty ? undefined : (
@@ -103,7 +103,7 @@ export function ContentProduction({
                         }}
                         options={[
                             { value: 'channel', label: 'Channel' },
-                            { value: 'owner', label: 'Penanggung jawab' },
+                            { value: 'owner', label: 'PJ' },
                         ]}
                     />
                 )
@@ -141,7 +141,7 @@ export function ContentProduction({
                                 </span>{' '}
                                 tayang
                                 <span
-                                    className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-[0.6875rem] font-extrabold text-primary-deep"
+                                    className="ml-2 text-xs font-semibold text-primary-deep"
                                     data-numeric
                                 >
                                     {done}%
@@ -188,7 +188,7 @@ export function ContentProduction({
                                         onBlur={() => setActive(null)}
                                         aria-label={`${line.label}: ${line.published} tayang, ${line.upcoming} terjadwal, ${line.late} telat, dari ${line.planned}`}
                                         className={cn(
-                                            'grid w-full grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_3.25rem] items-center gap-3 rounded-md px-2.5 py-2 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_3.5rem]',
+                                            'grid w-full grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_3.25rem] items-center gap-2 rounded-md px-1 py-2 text-left transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none sm:grid-cols-[minmax(0,7rem)_minmax(0,1fr)_3.5rem]',
                                             lit
                                                 ? 'bg-neutral-soft'
                                                 : 'hover:bg-neutral-soft',

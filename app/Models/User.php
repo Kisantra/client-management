@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Password;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
@@ -41,9 +42,20 @@ class User extends Authenticatable implements PasskeyUser
 
     use RecordsActivity;
 
-    public const ACCESS_ROLES = ['admin' => 'Admin', 'direktur' => 'Direktur', 'manager' => 'Manager'];
+    public const ACCESS_ROLES = ['admin' => 'Admin', 'direktur' => 'Direktur', 'manager' => 'Manager', 'staff' => 'Staf'];
 
     protected $attributes = ['is_active' => true];
+
+    protected static function booted(): void
+    {
+        // Invalidate outstanding invitations and reset links, including for the previous address.
+        static::updating(function (User $user) {
+            if ($user->isDirty(['password', 'email', 'is_active'])) {
+                Password::broker()->deleteToken(new self(['email' => $user->getOriginal('email')]));
+            }
+        });
+        static::deleting(fn (User $user) => Password::broker()->deleteToken($user));
+    }
 
     public function canManageTeam(): bool
     {

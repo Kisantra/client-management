@@ -152,7 +152,7 @@ export type NoteFile = {
 export type LeadNote = {
     id: number;
     author: string;
-    at: string;
+    at: string | null;
     body: string;
     files: NoteFile[];
 };

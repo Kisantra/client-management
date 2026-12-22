@@ -7,10 +7,11 @@ use App\Models\Letter;
 use App\Models\LetterTemplate;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
-    // A bulk deletion also removes the matching private attachment directories.
+    // Keep recovery tests isolated from private attachments.
     Storage::fake('local');
     // Mid-month, so "this month" and "last month" fall where the test expects.
     Carbon::setTestNow(Carbon::parse('2026-08-20'));
@@ -195,7 +196,7 @@ it('saves a contract term from the lead form, and drops it for an on-spot client
         ->contract_ends_at->toBeNull();
 });
 
-it('deletes the picked clients with their files, and nothing else', function () {
+it('deletes only picked clients, retaining files and history for recovery', function () {
     $one = client();
     $two = client(['company' => 'Mekar Raya']);
     $kept = client(['company' => 'Tidak Dipilih']);
@@ -207,14 +208,25 @@ it('deletes the picked clients with their files, and nothing else', function () 
     $this->delete(route('clients.destroy'), ['ids' => [$one->id, $two->id, $lead->id]])
         ->assertRedirect();
 
-    $this->withHeaders(inertiaVisit())
-        ->get(route('clients'))
+    $this->get(route('clients'), inertiaVisit())
         ->assertJsonPath('flash.toast.message', '2 client dihapus');
 
     expect(Lead::pluck('company')->sort()->values()->all())->toBe(['Masih Proposal', 'Tidak Dipilih'])
         ->and(LeadNote::count())->toBe(0);
 
-    Storage::disk('local')->assertMissing('leads/'.$one->id.'/kontrak.pdf');
+    $this->assertDatabaseHas('lead_notes', ['lead_id' => $one->id, 'body' => 'Kontrak sudah diteken.']);
+
+    $this->assertSoftDeleted($one);
+    $this->assertSoftDeleted($two);
+    $this->get(route('leads.show', $one))->assertNotFound();
+    $this->get(route('clients'))->assertInertia(fn ($p) => $p->has('deletedClients', 2)->where('total', 1));
+    Storage::disk('local')->assertExists('leads/'.$one->id.'/kontrak.pdf');
+    $this->post(route('clients.restore', $one))->assertRedirect();
+    $this->assertNotSoftDeleted($one);
+    $this->assertSoftDeleted($two);
+    expect($one->fresh()->notes()->sole()->body)->toBe('Kontrak sudah diteken.');
+    $this->post(route('clients.restore', $one))->assertNotFound();
+    $this->post(route('clients.restore', $lead))->assertNotFound();
 });
 
 it('passes over a client whose letter is numbered or that Project Management holds', function () {
@@ -388,4 +400,30 @@ it('opens the lead form on the client stage from the Client page', function () {
 
     $this->get(route('leads.create', ['tahap' => 'bukan-tahap']))
         ->assertInertia(fn ($page) => $page->where('stage', 'lead'));
+});
+
+it('hides deleted client drafts and follow-ups until recovery and only managers can restore them', function () {
+    LetterTemplate::seedDefaults();
+    $client = client();
+    $client->stageEvents()->create(['stage' => 'client', 'entered_at' => today()]);
+    $client->followUps()->create(['via' => 'Telepon', 'scheduled_for' => today(), 'note' => 'Kontrak']);
+    $draft = Letter::draft(LetterTemplate::firstWhere('code', 'penawaran-jasa'), $client, auth()->user());
+    $admin = auth()->user();
+    $this->delete(route('clients.destroy'), ['ids' => [$client->id]])->assertRedirect();
+    expect(Letter::find($draft->id))->toBeNull()
+        ->and($client->followUps()->exists())->toBeFalse()
+        ->and($client->stageEvents()->exists())->toBeFalse();
+    $this->get(route('dashboard'))->assertInertia(fn ($p) => $p->where('agenda.items', []));
+    $this->get(route('letters.show', $draft))->assertNotFound();
+
+    $reader = User::factory()->create(['access_role' => 'manager']);
+    DB::table('role_permissions')->where('role', 'manager')->update([
+        'permissions' => json_encode(['leads' => 'view']),
+    ]);
+    $this->actingAs($reader)->get(route('clients'))->assertInertia(fn ($p) => $p->where('deletedClients', []));
+    $this->post(route('clients.restore', $client))->assertForbidden();
+    $this->assertSoftDeleted($client);
+    $this->actingAs($admin)->post(route('clients.restore', $client))->assertRedirect();
+    expect(Letter::find($draft->id)->is($draft))->toBeTrue()->and($client->followUps()->count())->toBe(1)
+        ->and($client->stageEvents()->sole()->stage)->toBe('client');
 });

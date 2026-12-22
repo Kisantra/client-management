@@ -3,16 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Lead;
-use App\Support\Attachments;
+use App\Support\DayAgenda;
 use App\Support\Period;
 use App\Support\Pipeline;
+use App\Support\RolePermissions;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -35,9 +34,6 @@ use Inertia\Response;
 class ClientController extends Controller
 {
     private const PER_PAGE = 20;
-
-    /** The stages this page speaks for, in pipeline order. */
-    private const STAGES = ['deal', 'client'];
 
     /** The pj filter value that means nobody has been assigned yet. */
     public const UNASSIGNED = 'tanpa';
@@ -77,6 +73,15 @@ class ClientController extends Controller
             'filters' => $filters,
             'period' => $period->toArray(),
             'total' => $this->base()->count(),
+            'deletedClients' => fn () => RolePermissions::manages('leads')
+                ? $this->base()->onlyTrashed()->latest('deleted_at')->latest('id')
+                    ->get(['id', 'entity', 'company', 'deleted_at'])
+                    ->map(fn (Lead $lead) => [
+                        'id' => $lead->id,
+                        'company' => $lead->displayName(),
+                        'deleted' => $lead->deleted_at?->setTimezone('Asia/Makassar')->format('d/m/Y'),
+                    ])->all()
+                : [],
             'endingSoonDays' => self::ENDING_SOON_DAYS,
             'summary' => $this->summary(clone $matching),
             /*
@@ -92,7 +97,7 @@ class ClientController extends Controller
     }
 
     /**
-     * Deletes the picked clients, and everything filed under them.
+     * Retire clients without losing evidence or the history of their work.
      *
      * One that cannot go is passed over rather than failing the batch, and
      * the toast names it, so the rest of the pick is not held hostage.
@@ -106,19 +111,15 @@ class ClientController extends Controller
             'ids.required' => 'Pilih client yang mau dihapus.',
         ]);
 
-        [$blocked, $deletable] = $this->base()
-            ->withDeletionFacts()
-            ->whereIn('id', $validated['ids'])
-            ->get()
-            ->partition(fn (Lead $lead) => $lead->deletionBlocker() !== null);
+        [$blocked, $deletable] = DB::transaction(function () use ($validated) {
+            [$blocked, $deletable] = $this->base()->withDeletionFacts()
+                ->whereIn('id', $validated['ids'])->lockForUpdate()->get()
+                ->partition(fn (Lead $lead) => $lead->deletionBlocker() !== null);
 
-        // Notes, follow-ups, drafts and the stage history go with it by cascade.
-        DB::transaction(fn () => $deletable->each->delete());
+            $deletable->each->delete();
 
-        // Files after the rows, so a delete that rolled back never loses evidence.
-        foreach ($deletable as $lead) {
-            Storage::disk(Attachments::DISK)->deleteDirectory('leads/'.$lead->id);
-        }
+            return [$blocked, $deletable];
+        });
 
         $skipped = $blocked
             ->map(fn (Lead $lead) => $lead->displayName().': '.$lead->deletionBlocker())
@@ -127,10 +128,24 @@ class ClientController extends Controller
         $this->toast(
             $deletable->isEmpty() ? 'Tidak ada client yang dihapus' : $deletable->count().' client dihapus',
             $blocked->isEmpty()
-                ? 'Beserta catatan, lampiran, follow-up, dan draft suratnya.'
+                ? 'Buka Client terhapus untuk memulihkan data beserta lampirannya.'
                 : $blocked->count().' dilewati. '.$skipped,
             $blocked->isEmpty() ? 'success' : 'warning',
         );
+
+        return back();
+    }
+
+    public function restore(int $client): RedirectResponse
+    {
+        $lead = DB::transaction(function () use ($client) {
+            $lead = $this->base()->onlyTrashed()->lockForUpdate()->findOrFail($client);
+            $lead->restore();
+
+            return $lead;
+        });
+
+        $this->toast('Client dipulihkan', $lead->displayName().' kembali ke daftar client.');
 
         return back();
     }
@@ -182,7 +197,7 @@ class ClientController extends Controller
     /** @return Builder<Lead> */
     private function base(): Builder
     {
-        return Lead::query()->active()->whereIn('stage', self::STAGES);
+        return Lead::query()->active()->whereIn('stage', Lead::SIGNED);
     }
 
     /**
@@ -228,7 +243,7 @@ class ClientController extends Controller
             });
     }
 
-    /** Offer each service once, including names from older free-text records. */
+    /** @return array<int, string> */
     private function serviceOptions(): array
     {
         return $this->base()->select(['service', 'service_choices'])->get()
@@ -241,6 +256,7 @@ class ClientController extends Controller
             })->unique()->sort()->values()->all();
     }
 
+    /** @param Builder<Lead> $query */
     private function filterService(Builder $query, string $service): void
     {
         $query->where(function (Builder $match) use ($service) {
@@ -267,7 +283,7 @@ class ClientController extends Controller
      */
     private function summary(Builder $matching): array
     {
-        $today = Carbon::today();
+        $today = DayAgenda::today();
         $thisMonth = $today->copy()->startOfMonth();
         $lastMonth = $thisMonth->copy()->subMonth();
         $soon = $today->copy()->addDays(self::ENDING_SOON_DAYS);

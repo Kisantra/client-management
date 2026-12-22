@@ -14,6 +14,7 @@ use App\Http\Controllers\LeadArchiveController;
 use App\Http\Controllers\LeadAttachmentController;
 use App\Http\Controllers\LeadClosureController;
 use App\Http\Controllers\LeadController;
+use App\Http\Controllers\LeadDuplicateController;
 use App\Http\Controllers\LeadFollowUpController;
 use App\Http\Controllers\LeadHandoffController;
 use App\Http\Controllers\LeadLocationController;
@@ -64,6 +65,8 @@ Route::middleware(['auth', 'verified', AuthorizeCrmAction::class])->group(functi
     Route::get('leads/arsip', LeadArchiveController::class)->name('leads.archive');
     Route::post('leads', [LeadController::class, 'store'])->name('leads.store');
     Route::get('leads/create', [LeadController::class, 'create'])->name('leads.create');
+    Route::post('leads/cek-duplikat', LeadDuplicateController::class)
+        ->middleware('throttle:90,1,lead-duplicates')->name('leads.duplicates');
     Route::post('leads/lokasi', LeadLocationController::class)
         ->middleware('throttle:20,1')->name('leads.locate');
 
@@ -96,6 +99,7 @@ Route::middleware(['auth', 'verified', AuthorizeCrmAction::class])->group(functi
 
     Route::get('clients', [ClientController::class, 'index'])->name('clients');
     Route::delete('clients', [ClientController::class, 'destroy'])->name('clients.destroy');
+    Route::post('clients/{client}/restore', [ClientController::class, 'restore'])->whereNumber('client')->name('clients.restore');
     Route::get('content', [ContentController::class, 'index'])->name('content');
     Route::post('content', [ContentController::class, 'store'])->name('content.store');
     Route::get('content/create', [ContentController::class, 'create'])->name('content.create');
@@ -144,6 +148,8 @@ Route::middleware(['auth', 'verified', AuthorizeCrmAction::class])->group(functi
         ->name('notifications.read-all');
     Route::post('notifications/{id}/baca', [NotificationController::class, 'read'])
         ->name('notifications.read');
+    Route::delete('notifications/{id}/baca', [NotificationController::class, 'unread'])
+        ->name('notifications.unread');
 
     Route::get('performance', PerformanceController::class)->name('performance');
     Route::get('performance/konten', [PerformanceController::class, 'content'])
@@ -240,7 +246,7 @@ Route::middleware(['auth', 'verified', AuthorizeCrmAction::class])->group(functi
 
     Route::get('team', [TeamController::class, 'index'])->name('team');
     Route::patch('team/permissions/{role}', [RolePermissionController::class, 'update'])
-        ->whereIn('role', ['direktur', 'manager', 'none'])->name('team.permissions.update');
+        ->whereIn('role', ['direktur', 'manager', 'staff'])->name('team.permissions.update');
     Route::prefix('team')->group(function () {
         Route::patch('{user}/status', [TeamController::class, 'status'])
             ->whereNumber('user')->name('team.status');

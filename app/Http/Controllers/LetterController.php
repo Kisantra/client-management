@@ -12,6 +12,7 @@ use App\Support\LetterNumber;
 use App\Support\LetterRenderer;
 use App\Support\Pipeline;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -120,18 +121,18 @@ class LetterController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'template_id' => ['required', 'integer', Rule::exists('letter_templates', 'id')->where('is_active', true)],
-            'lead_id' => ['required', 'integer', Rule::exists('leads', 'id')->where('status', Lead::ACTIVE)],
+            'lead_id' => ['required', 'integer', Rule::exists('leads', 'id')->where('status', Lead::ACTIVE)->whereNull('deleted_at')],
         ], [
             'template_id.required' => 'Pilih jenis suratnya dulu.',
             'lead_id.required' => 'Pilih client yang dituju.',
         ]);
 
-        $template = LetterTemplate::findOrFail($validated['template_id']);
-        $lead = Lead::findOrFail($validated['lead_id']);
+        $template = LetterTemplate::findOrFail((int) $validated['template_id']);
+        $lead = Lead::findOrFail((int) $validated['lead_id']);
 
         $letter = DB::transaction(fn () => Letter::draft($template, $lead, $request->user()));
 
@@ -177,7 +178,7 @@ class LetterController extends Controller
         ]);
     }
 
-    public function update(Request $request, Letter $letter)
+    public function update(Request $request, Letter $letter): RedirectResponse
     {
         if (! $letter->isDraft()) {
             $this->toast('Surat ini sudah terbit', 'Tarik dulu ke draft kalau masih ada yang mau diubah.', 'warning');
@@ -216,7 +217,7 @@ class LetterController extends Controller
         return back();
     }
 
-    public function destroy(Letter $letter)
+    public function destroy(Letter $letter): RedirectResponse
     {
         if (! $letter->canBeDeleted()) {
             $this->toast('Surat bernomor tidak bisa dihapus', 'Batalkan saja, supaya nomornya tetap tercatat.', 'warning');

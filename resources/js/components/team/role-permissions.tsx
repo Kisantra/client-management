@@ -49,7 +49,7 @@ export function RolePermissions({
     const [discard, setDiscard] = useState<string | null>(null);
     const [error, setError] = useState('');
     const [original, setOriginal] = useState(matrix.roles[role]);
-    const locked = role === 'admin';
+    const locked = role === 'admin' || role === 'none';
     const name = matrix.labels[role];
     const modules = Object.keys(matrix.modules) as Module[];
     // Preserve choices if the admin toggles a dependency off and back on before saving.
@@ -212,7 +212,7 @@ export function RolePermissions({
                                                 {count(id)} akun aktif
                                             </span>
                                         </span>
-                                        {id === 'admin' ? (
+                                        {id === 'admin' || id === 'none' ? (
                                             <LockKeyhole
                                                 className="size-4"
                                                 aria-label="Terkunci"
@@ -261,7 +261,9 @@ export function RolePermissions({
                                         className="size-4 shrink-0 text-muted-foreground"
                                         aria-hidden
                                     />
-                                    Admin selalu memiliki akses penuh.
+                                    {role === 'admin'
+                                        ? 'Admin selalu memiliki akses penuh.'
+                                        : 'Pilih role di data anggota untuk memberi akses ke modul kerja.'}
                                 </p>
                             ) : (
                                 <>
@@ -420,8 +422,8 @@ function ModuleControl({
     const changed = original.allowed[module] !== draft[module];
     const detail = blocked
         ? 'Perlu akses ke ' + missing.join(' dan ') + '.'
-        : module === 'team' && role === 'none'
-          ? 'Akun tanpa role hanya bisa melihat anggota.'
+        : module === 'team' && role === 'staff'
+          ? 'Staf hanya bisa melihat anggota.'
           : hint;
 
     return (

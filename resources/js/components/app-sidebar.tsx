@@ -190,7 +190,8 @@ function buildNav(counts: SharedProps['counts']): NavGroup[] {
 
 export function AppSidebar() {
     const can = usePermissions();
-    const { counts } = usePage<SharedProps>().props;
+    const { counts, auth } = usePage<SharedProps>().props;
+    const hasRole = Boolean(auth.user.access_role);
     const navGroups = buildNav(counts)
         .map((group) => ({
             ...group,
@@ -225,7 +226,7 @@ export function AppSidebar() {
                 {/* The install guide sits just above the account: a place
                     about this device rather than about the work. */}
                 <SidebarFooter className="gap-1 border-t border-sidebar-border pt-2 md:gap-0 md:[@media(min-height:56rem)]:gap-1">
-                    <InstallGuideRow />
+                    {hasRole && <InstallGuideRow />}
                     <NavUser />
                 </SidebarFooter>
             </Sidebar>
@@ -233,7 +234,7 @@ export function AppSidebar() {
             {/* Outside the rail: on a phone the rail is a sheet that is not
                 drawn until opened, and the guide is opened from the
                 dashboard there. */}
-            <InstallGuide />
+            {hasRole && <InstallGuide />}
         </>
     );
 }

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Content;
 use App\Support\ContentPlan;
 use App\Support\Team;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -41,7 +42,7 @@ class ContentFieldController extends Controller
         'link' => 'Tautan',
     ];
 
-    public function store(Request $request, Content $content)
+    public function store(Request $request, Content $content): RedirectResponse
     {
         $field = (string) $request->input('field');
 
@@ -100,7 +101,7 @@ class ContentFieldController extends Controller
         return match ($field) {
             'pillar' => ['value' => ['nullable', Rule::in(array_keys(ContentPlan::pillars()))]],
             'type' => ['value' => ['required', Rule::in(array_keys(ContentPlan::types()))]],
-            'owner' => ['value' => ['nullable', 'string', 'max:80', Team::availableOwner($content->owner)]],
+            'owner' => ['value' => ['nullable', 'string', 'max:80', Team::availableOwner('content', $content->owner)]],
             'channels' => [
                 'value' => ['required', 'array', 'min:1'],
                 'value.*' => [Rule::in(ContentPlan::channelKeys())],
@@ -163,7 +164,7 @@ class ContentFieldController extends Controller
      *
      * @param  array{channel: string, url?: string|null}  $value
      */
-    private function link(Content $content, array $value)
+    private function link(Content $content, array $value): RedirectResponse
     {
         $channel = $value['channel'];
         $url = trim((string) ($value['url'] ?? ''));
@@ -197,16 +198,14 @@ class ContentFieldController extends Controller
         };
     }
 
-    /** The value as a person reads it, not as the column stores it. */
+    /** @param array<string, mixed> $columns */
     private function wordFor(string $field, array $columns): string
     {
         return match ($field) {
             'pillar' => ContentPlan::pillarLabel($columns['pillar']) ?? 'belum ditentukan',
             'type' => ContentPlan::typeLabel($columns['type']),
             'owner' => $columns['owner'] ?? 'belum ditentukan',
-            'channels' => collect($columns['channels'])
-                ->map(fn (string $channel) => ContentPlan::channelLabel($channel))
-                ->join(', '),
+            'channels' => implode(', ', array_map(ContentPlan::channelLabel(...), $columns['channels'])),
             'schedule' => Carbon::parse($columns['scheduled_for'])->format('j/n/Y')
                 .($columns['scheduled_time'] ? ', '.str_replace(':', '.', $columns['scheduled_time']) : ''),
             default => $columns[$field] ?? 'belum ada',

@@ -75,7 +75,7 @@ class SmartFollowUpSeeder extends Seeder
     ): void {
         [$entity, $company] = explode(' ', $name, 2);
         $email = Str::slug($company).'@followup.example.test';
-        if (Lead::where('email', $email)->exists()) {
+        if (Lead::withTrashed()->where('email', $email)->exists()) {
             return; // Keep any progress made while trying the demo.
         }
 
@@ -104,7 +104,7 @@ class SmartFollowUpSeeder extends Seeder
             $lead->stageEvents()->create(['stage' => $key, 'entered_at' => $entered->copy()->addDays($index)]);
         }
 
-        if ($result && $completed) {
+        if ($result !== null) {
             $lead->followUps()->create([
                 'scheduled_for' => $completed, 'via' => $result[1], 'note' => 'Bahas kebutuhan '.$service.'.',
                 'done' => true, 'outcome' => $outcome, 'result_note' => $result[3],

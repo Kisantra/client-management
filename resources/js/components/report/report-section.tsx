@@ -80,7 +80,7 @@ export function Segmented<T extends string>({
         <div
             role="group"
             aria-label={label}
-            className="flex shrink-0 rounded-md bg-neutral-soft p-0.5"
+            className="flex shrink-0 self-start rounded-md bg-neutral-soft p-0.5"
         >
             {options.map((option) => {
                 const on = option.value === value;

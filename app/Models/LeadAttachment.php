@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToLead;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class LeadAttachment extends Model
 {
+    use BelongsToLead;
+
     protected $guarded = [];
 
     protected function casts(): array
@@ -14,12 +17,7 @@ class LeadAttachment extends Model
         return ['size' => 'integer'];
     }
 
-    /** @return BelongsTo<Lead, $this> */
-    public function lead(): BelongsTo
-    {
-        return $this->belongsTo(Lead::class);
-    }
-
+    /** @return BelongsTo<LeadNote, $this> */
     public function note(): BelongsTo
     {
         return $this->belongsTo(LeadNote::class, 'lead_note_id');

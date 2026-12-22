@@ -5,37 +5,61 @@ import {
     CheckCheck,
     LoaderCircle,
     MessageSquareText,
+    AlarmClock,
+    CalendarClock,
+    ClipboardList,
+    Mail,
+    Search,
+    UserRoundPlus,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { FilterSelect } from '@/components/filter-select';
+import { Input } from '@/components/ui/input';
+import { useNotificationFeed } from '@/hooks/use-notification-feed';
+import type { NoticeFilters } from '@/hooks/use-notification-feed';
 import { cn } from '@/lib/utils';
-import { feed } from '@/routes/notifications';
-import type { AppNotification, NotificationPage } from '@/types/shared';
+import type { AppNotification, SharedProps } from '@/types/shared';
 
 const fullStamp = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
     dateStyle: 'long',
     timeStyle: 'short',
 });
 const dayStamp = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
     day: 'numeric',
     month: 'short',
 });
 const clock = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
     hour: '2-digit',
     minute: '2-digit',
 });
 
+const calendar = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Makassar',
+});
+
 function groupLabel(date: Date, today: Date) {
-    if (date.toDateString() === today.toDateString()) {
+    const day = calendar.format(date);
+
+    if (day === calendar.format(today)) {
         return 'Hari ini';
     }
 
-    const yesterday = new Date(today);
-    yesterday.setDate(today.getDate() - 1);
-
-    return date.toDateString() === yesterday.toDateString()
+    return day === calendar.format(today.getTime() - 86_400_000)
         ? 'Kemarin'
         : 'Sebelumnya';
 }
+
+const icons = {
+    komentar: MessageSquareText,
+    status: ArrowRightLeft,
+    task: ClipboardList,
+    lead: UserRoundPlus,
+    followup: CalendarClock,
+    stalled: AlarmClock,
+};
 
 export function NoticeIcon({
     kind,
@@ -44,12 +68,7 @@ export function NoticeIcon({
     kind: string;
     read?: boolean;
 }) {
-    const Icon =
-        kind === 'komentar'
-            ? MessageSquareText
-            : kind === 'status'
-              ? ArrowRightLeft
-              : Bell;
+    const Icon = icons[kind as keyof typeof icons] ?? Bell;
 
     return (
         <span
@@ -58,9 +77,11 @@ export function NoticeIcon({
                 'grid size-9 shrink-0 place-items-center rounded-full',
                 read
                     ? 'bg-neutral-soft text-muted-foreground'
-                    : kind === 'status'
-                      ? 'bg-info-soft text-info'
-                      : 'bg-primary-soft text-primary-deep',
+                    : kind === 'stalled'
+                      ? 'bg-destructive-soft text-destructive'
+                      : kind === 'status' || kind === 'task'
+                        ? 'bg-info-soft text-info'
+                        : 'bg-primary-soft text-primary-deep',
             )}
         >
             <Icon className="size-[1.125rem]" strokeWidth={1.9} />
@@ -69,114 +90,214 @@ export function NoticeIcon({
 }
 
 type Props = {
-    latest: NotificationPage & { unread: number };
-    unreadOnly: boolean;
+    latest: NonNullable<SharedProps['notifications']>;
     busy: boolean;
     onOpen: (item: AppNotification) => void;
-    onRead: (id: string, done: () => void) => void;
+    onMark: (
+        target: string | string[] | null,
+        read: boolean,
+        done?: () => void,
+    ) => void;
 };
 
-export function NotificationList({
+export function NotificationList(props: Props) {
+    const { latest, busy, onMark } = props;
+    const [search, setSearch] = useState('');
+    const [category, setCategory] = useState('all');
+    const [unreadOnly, setUnreadOnly] = useState(false);
+    const kind = Object.hasOwn(latest.categories, category) ? category : '';
+    const query = search.trim();
+    const filtered = Boolean(query || kind);
+
+    return (
+        <>
+            <header className="shrink-0 border-b border-border px-4 pt-3 sm:px-5">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2">
+                    <h2 className="text-base font-extrabold tracking-[-0.02em]">
+                        Notifikasi
+                    </h2>
+                    {filtered ? (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setSearch('');
+                                setCategory('all');
+                                setUnreadOnly(false);
+                            }}
+                            className="min-h-8 text-xs font-bold text-primary-deep hover:underline"
+                        >
+                            Hapus filter
+                        </button>
+                    ) : (
+                        latest.unread > 0 && (
+                            <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => onMark(null, true)}
+                                className="inline-flex min-h-8 items-center gap-1.5 text-xs font-bold text-primary-deep hover:underline disabled:opacity-50"
+                            >
+                                <CheckCheck className="size-4" aria-hidden />
+                                Tandai semua dibaca
+                            </button>
+                        )
+                    )}
+                </div>
+                <div className="flex items-center gap-2">
+                    <div className="relative min-w-0 flex-1">
+                        <Search
+                            aria-hidden
+                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground max-[380px]:hidden"
+                        />
+                        <Input
+                            type="search"
+                            aria-label="Cari notifikasi"
+                            placeholder="Cari notifikasi"
+                            maxLength={120}
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                            className="h-9 pl-9 text-sm max-[380px]:pl-3 max-[380px]:text-xs"
+                        />
+                    </div>
+                    {Object.keys(latest.categories).length > 1 && (
+                        <FilterSelect
+                            label="Jenis notifikasi"
+                            value={kind || 'all'}
+                            onChange={setCategory}
+                            className="w-auto max-w-[51%] py-1.5 text-xs max-[400px]:gap-1 max-[400px]:px-2"
+                            options={[
+                                { value: 'all', label: 'Semua jenis' },
+                                ...Object.entries(latest.categories).map(
+                                    ([value, label]) => ({ value, label }),
+                                ),
+                            ]}
+                        />
+                    )}
+                </div>
+                <div
+                    role="group"
+                    aria-label="Status baca"
+                    className="mt-1 flex gap-5"
+                >
+                    {[false, true].map((filter) => (
+                        <button
+                            key={String(filter)}
+                            type="button"
+                            aria-pressed={unreadOnly === filter}
+                            onClick={() => setUnreadOnly(filter)}
+                            className={cn(
+                                'inline-flex min-h-10 items-center gap-2 border-b-2 text-[0.8438rem] font-bold transition-colors',
+                                unreadOnly === filter
+                                    ? 'border-primary text-primary-deep'
+                                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            {filter ? 'Belum dibaca' : 'Semua'}
+                            {filter && !filtered && latest.unread > 0 && (
+                                <span data-numeric>{latest.unread}</span>
+                            )}
+                        </button>
+                    ))}
+                </div>
+            </header>
+            <NotificationResults
+                key={JSON.stringify([
+                    kind,
+                    query,
+                    unreadOnly,
+                    latest.items[0]?.id,
+                    latest.unread === 0,
+                ])}
+                {...props}
+                kind={kind}
+                query={query}
+                unreadOnly={unreadOnly}
+            />
+        </>
+    );
+}
+
+function NotificationResults({
     latest,
+    kind,
+    query,
     unreadOnly,
     busy,
     onOpen,
-    onRead,
-}: Props) {
-    const [older, setOlder] = useState<NotificationPage | null>(null);
-    const initial = latest.items.filter((item) => !unreadOnly || !item.readAt);
-    // An unread message can be older than all 15 entries shared with the page.
-    const [cursor, setCursor] = useState(() =>
-        unreadOnly && initial.length < latest.unread ? latest.next : null,
-    );
-    const [failed, setFailed] = useState(false);
-
-    useEffect(() => {
-        if (!cursor) {
-            return;
-        }
-
-        const controller = new AbortController();
-        const url = feed.url({ query: { cursor, unread: unreadOnly ? 1 : 0 } });
-        fetch(url, {
-            signal: controller.signal,
-            headers: { Accept: 'application/json' },
-        })
-            .then(async (response): Promise<NotificationPage> => {
-                if (!response.ok) {
-                    throw new Error('Failed to load notifications');
-                }
-
-                return response.json();
-            })
-            .then((page) => {
-                if (controller.signal.aborted) {
-                    return;
-                }
-
-                setOlder((previous) => ({
-                    next: page.next,
-                    items: [...(previous?.items ?? []), ...page.items],
-                }));
-                setCursor(null);
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) {
-                    setFailed(true);
-                    setCursor(null);
-                }
-            });
-
-        return () => controller.abort();
-    }, [cursor, unreadOnly]);
-
-    const items = [
-        ...initial,
-        ...(older?.items ?? []).filter((item) => !unreadOnly || !item.readAt),
-    ];
-    const next = older ? older.next : latest.next;
-    const more = next && (!unreadOnly || items.length < latest.unread);
+    onMark,
+}: Props & NoticeFilters) {
+    const filtered = Boolean(kind || query);
+    const { items, failed, loading, more, loadMore, updateLoaded } =
+        useNotificationFeed(latest, { kind, query, unreadOnly });
     const now = new Date();
+    const pending = items
+        .filter((item) => !item.readAt)
+        .map((item) => item.id)
+        .slice(0, 100);
 
-    function markOne(id: string) {
-        onRead(id, () => {
-            setOlder(
-                (page) =>
-                    page && {
-                        ...page,
-                        items: page.items.map((item) =>
-                            item.id === id
-                                ? { ...item, readAt: new Date().toISOString() }
-                                : item,
-                        ),
-                    },
-            );
-        });
+    function update(target: string | string[], read: boolean) {
+        onMark(target, read, () => updateLoaded(target, read));
     }
 
     return (
         <div
             className="scroll-slim min-h-0 flex-1 overflow-y-auto overscroll-contain"
-            aria-busy={!!cursor}
+            aria-busy={loading}
         >
-            {items.length === 0 && !cursor && !more && (
-                <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
-                    <span className="mb-1 grid size-12 place-items-center rounded-full bg-primary-soft text-primary-deep">
-                        {unreadOnly ? (
-                            <CheckCheck aria-hidden />
-                        ) : (
-                            <Bell aria-hidden />
-                        )}
+            {filtered && items.length > 0 && (
+                <div className="flex items-center justify-between gap-2 px-4 py-1 text-xs sm:px-5">
+                    <span
+                        role="status"
+                        className="text-muted-foreground"
+                        data-numeric
+                    >
+                        {items.length} ditampilkan
                     </span>
+                    {pending.length > 0 && (
+                        <button
+                            type="button"
+                            disabled={busy || loading}
+                            onClick={() => update(pending, true)}
+                            className="min-h-8 font-bold text-primary-deep hover:underline disabled:opacity-50"
+                        >
+                            Tandai {pending.length} dibaca
+                        </button>
+                    )}
+                </div>
+            )}
+            {items.length === 0 && !loading && !more && (
+                <div
+                    className="flex flex-col items-center gap-2 px-6 py-9 text-center"
+                    role="status"
+                >
+                    {filtered ? (
+                        <Search
+                            className="size-6 text-muted-foreground"
+                            aria-hidden
+                        />
+                    ) : unreadOnly ? (
+                        <CheckCheck
+                            className="size-6 text-primary-deep"
+                            aria-hidden
+                        />
+                    ) : (
+                        <Bell
+                            className="size-6 text-muted-foreground"
+                            aria-hidden
+                        />
+                    )}
                     <p className="text-sm font-bold">
-                        {unreadOnly
-                            ? 'Semua sudah dibaca'
-                            : 'Belum ada notifikasi'}
+                        {filtered
+                            ? 'Tidak ada notifikasi yang cocok'
+                            : unreadOnly
+                              ? 'Semua sudah dibaca'
+                              : 'Belum ada notifikasi'}
                     </p>
                     <p className="max-w-[34ch] text-xs leading-relaxed text-muted-foreground">
-                        {unreadOnly
-                            ? 'Buka Semua untuk melihat riwayat notifikasi.'
-                            : 'Pengingat dan kabar dari tim akan muncul di sini.'}
+                        {filtered
+                            ? 'Coba kata kunci lain atau hapus filter.'
+                            : unreadOnly
+                              ? 'Buka Semua untuk melihat riwayat notifikasi.'
+                              : 'Pengingat dan kabar dari tim akan muncul di sini.'}
                     </p>
                 </div>
             )}
@@ -243,41 +364,52 @@ export function NotificationList({
                                         </span>
                                         <span
                                             className={cn(
-                                                'mt-1 line-clamp-2 text-xs leading-relaxed wrap-anywhere text-muted-foreground',
+                                                'mt-1 line-clamp-2 pr-8 text-xs leading-relaxed wrap-anywhere text-muted-foreground',
                                                 unread &&
-                                                    'pr-8 text-secondary-foreground',
+                                                    'text-secondary-foreground',
                                             )}
                                         >
                                             {item.data.body}
                                         </span>
                                     </span>
                                 </button>
-                                {unread && (
-                                    <button
-                                        type="button"
-                                        disabled={busy}
-                                        title="Tandai sudah dibaca"
-                                        aria-label={`Tandai sudah dibaca, ${item.data.title}`}
-                                        onClick={() => markOne(item.id)}
-                                        className="group/read absolute right-1.5 bottom-1.5 grid size-9 place-items-center rounded-full text-primary-deep transition-colors hover:bg-primary-soft sm:right-2.5"
-                                    >
-                                        <span
+                                <button
+                                    type="button"
+                                    disabled={busy || loading}
+                                    title={
+                                        unread
+                                            ? 'Tandai sudah dibaca'
+                                            : 'Tandai belum dibaca'
+                                    }
+                                    aria-label={`Tandai ${unread ? 'sudah' : 'belum'} dibaca, ${item.data.title}`}
+                                    onClick={() => update(item.id, unread)}
+                                    className="group/read absolute right-1.5 bottom-1.5 grid size-9 place-items-center rounded-md text-primary-deep transition-colors hover:bg-primary-soft sm:right-2.5"
+                                >
+                                    {unread ? (
+                                        <>
+                                            <span
+                                                aria-hidden
+                                                className="size-2.5 rounded-full bg-primary group-hover/notice:hidden group-focus-visible/read:hidden pointer-coarse:hidden"
+                                            />
+                                            <Check
+                                                aria-hidden
+                                                strokeWidth={2.5}
+                                                className="hidden size-4 group-hover/notice:block group-focus-visible/read:block pointer-coarse:block pointer-coarse:size-5"
+                                            />
+                                        </>
+                                    ) : (
+                                        <Mail
                                             aria-hidden
-                                            className="size-2.5 rounded-full bg-primary group-hover/notice:hidden group-focus-visible/read:hidden pointer-coarse:hidden"
+                                            className="size-4 text-muted-foreground group-hover/read:text-primary-deep"
                                         />
-                                        <Check
-                                            aria-hidden
-                                            strokeWidth={2.5}
-                                            className="hidden size-4 group-hover/notice:block group-focus-visible/read:block pointer-coarse:block pointer-coarse:size-5 pointer-coarse:rounded-full pointer-coarse:bg-primary pointer-coarse:p-0.5 pointer-coarse:text-primary-foreground"
-                                        />
-                                    </button>
-                                )}
+                                    )}
+                                </button>
                             </div>
                         </li>
                     );
                 })}
             </ul>
-            {cursor ? (
+            {loading ? (
                 <p
                     role="status"
                     className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground"
@@ -293,10 +425,7 @@ export function NotificationList({
                     <button
                         type="button"
                         className="w-full py-3.5 text-xs font-bold text-primary-deep hover:bg-primary-soft"
-                        onClick={() => {
-                            setFailed(false);
-                            setCursor(next);
-                        }}
+                        onClick={loadMore}
                     >
                         {failed
                             ? 'Gagal memuat. Coba lagi'
