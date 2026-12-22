@@ -3,8 +3,10 @@
 namespace App\Support;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Throwable;
 
 /** Structured Responses API calls shared by news selection, summaries and the daily brief. */
 final class OpenAiNews
@@ -31,6 +33,12 @@ final class OpenAiNews
                 ->withoutRedirecting()
                 ->connectTimeout(10)
                 ->timeout(config('services.openai.timeout'))
+                ->retry(
+                    2,
+                    static fn (int $attempt, RequestException $e): int => 1000 * max(1, (int) ($e->response->header('Retry-After') ?: 2)),
+                    self::canRetry(...),
+                    throw: false,
+                )
                 ->post('https://api.openai.com/v1/responses', [
                     'model' => config('news.judge.model'),
                     'store' => false,
@@ -80,6 +88,24 @@ final class OpenAiNews
             'output' => (int) $response->json('usage.output_tokens'),
             'cache_read' => $cached,
         ]];
+    }
+
+    // A completed or timed-out POST may already have incurred a charge. Only
+    // replay explicit transient failures, and never outwait a long throttle.
+    private static function canRetry(?Throwable $error): bool
+    {
+        if (! $error instanceof RequestException) {
+            return false;
+        }
+
+        $response = $error->response;
+        $delay = $response->header('Retry-After');
+        if (filled($delay) && (! ctype_digit($delay) || (int) $delay > 60)) {
+            return false;
+        }
+
+        return in_array($response->status(), [500, 502, 503, 504], true)
+            || ($response->status() === 429 && $response->json('error.code') === 'rate_limit_exceeded');
     }
 
     /**

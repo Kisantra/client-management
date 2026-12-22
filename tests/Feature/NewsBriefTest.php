@@ -10,6 +10,8 @@ use App\Support\NewsJudge;
 use App\Support\OpenAiNews;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 
 beforeEach(function () {
     // Still the previous date in UTC.
@@ -110,20 +112,84 @@ it('can preview a brief without publishing it', function () {
     expect(NewsBrief::count())->toBe(0)->and(BriefIdea::count())->toBe(0);
 });
 
+it('recovers the morning edition and brief without repeating successful stages', function () {
+    Sleep::fake();
+    fakeGoogleNews(['pajak' => ['PTKP - Media']]);
+    $sent = fakeOpenAI([
+        Http::response([], 503),
+        openAiScores([['id' => 1, 'score' => 9, 'category' => 'Kebijakan', 'reason' => 'PTKP.']]),
+        openAiPicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => []]]),
+        Http::response(['error' => ['code' => 'rate_limit_exceeded']], 429, ['Retry-After' => '7']),
+        openAiSays(dailyDraft()),
+    ]);
+
+    $this->artisan('news:collect --brief')->assertSuccessful();
+
+    Sleep::assertSequence([Sleep::for(2)->seconds(), Sleep::for(7)->seconds()]);
+    expect($sent)->toHaveCount(5)
+        ->and($sent[0]->data())->toBe($sent[1]->data())
+        ->and($sent[3]->data())->toBe($sent[4]->data())
+        ->and(NewsItem::count())->toBe(1)
+        ->and(NewsBrief::count())->toBe(1)
+        ->and(BriefIdea::count())->toBe(1);
+});
+
+it('keeps the previous edition and logs a safe reason when scoring cannot continue', function (string $code, string $delay) {
+    Log::spy();
+    $previous = briefSource('2026-12-02');
+    fakeGoogleNews(['pajak' => ['PTKP - Media']]);
+    $sent = fakeOpenAI([
+        Http::response(['error' => ['code' => $code, 'message' => 'private value']], 429, ['Retry-After' => $delay]),
+    ]);
+
+    $this->artisan('news:collect --brief')->assertFailed();
+
+    expect($sent)->toHaveCount(1)
+        ->and(NewsItem::sole()->id)->toBe($previous->id)
+        ->and(NewsBrief::count())->toBe(0);
+    Log::shouldHaveReceived('warning')->once()->withArgs(fn ($message, $context) => str_contains($message, 'news:collect')
+        && $context['stage'] === 'scoring'
+        && str_contains($context['reason'], 'OpenAI')
+        && ! str_contains(json_encode($context), 'private value'));
+})->with([
+    'exhausted quota' => ['insufficient_quota', '2'],
+    'long retry window' => ['rate_limit_exceeded', '3600'],
+]);
+
 it('keeps the chosen news when writing fails and retries only the brief', function () {
+    Log::spy();
     fakeGoogleNews(['pajak' => ['PTKP - Media']]);
     $sent = fakeOpenAI([
         openAiScores([['id' => 1, 'score' => 9, 'category' => 'Kebijakan', 'reason' => 'PTKP.']]),
         openAiPicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => []]]),
-        openAiIsDown(),
+        ...openAiOutage(),
         openAiSays(dailyDraft()),
     ]);
 
     $this->artisan('news:collect --brief')->assertFailed();
     expect(NewsItem::count())->toBe(1)->and(NewsBrief::count())->toBe(0);
+    Log::shouldHaveReceived('warning')->once()->with('news:brief gagal', [
+        'day' => '2026-12-03',
+        'reason' => 'Permintaan gagal (HTTP 500).',
+    ]);
     $this->artisan('news:brief')->assertSuccessful();
-    expect($sent)->toHaveCount(4)->and(NewsBrief::count())->toBe(1);
+    expect($sent)->toHaveCount(5)->and(NewsBrief::count())->toBe(1);
 });
+
+it('distinguishes an unavailable feed from a quiet morning', function (bool $available) {
+    Sleep::fake();
+    Log::spy();
+    Http::fake(['news.google.com/rss/search*' => $available ? Http::response(rss([])) : Http::response('', 503)]);
+
+    $this->artisan('news:collect --brief')->assertExitCode($available ? 0 : 1);
+
+    if ($available) {
+        Log::shouldNotHaveReceived('warning');
+    } else {
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn ($message, $context) => $context['stage'] === 'search');
+    }
+    expect(NewsItem::count())->toBe(0)->and(NewsBrief::count())->toBe(0);
+})->with([true, false]);
 
 it('never stores incomplete, refused or ungrounded briefs', function () {
     briefSource();

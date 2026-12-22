@@ -8,6 +8,7 @@ use App\Support\DailyBrief;
 use App\Support\NewsJudge;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 class GenerateNewsBrief extends Command
@@ -46,6 +47,7 @@ class GenerateNewsBrief extends Command
             $draft = $writer->write($stories, $day);
         } catch (RuntimeException $e) {
             $this->error('Brief gagal disusun. '.$e->getMessage());
+            Log::warning('news:brief gagal', ['day' => $day, 'reason' => $e->getMessage()]);
 
             return self::FAILURE;
         }

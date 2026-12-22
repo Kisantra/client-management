@@ -4,6 +4,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 
 // Fake both services using Laravel's HTTP client. No network or API spend.
 
@@ -127,9 +128,12 @@ function openAiPicks(array $picks): PromiseInterface
     return openAiSays(['picks' => $picks]);
 }
 
-function openAiIsDown(): PromiseInterface
+/** @return list<PromiseInterface> Both the first call and its one retry fail. */
+function openAiOutage(): array
 {
-    return Http::response(['error' => ['message' => 'Internal server error']], 500);
+    Sleep::fake();
+
+    return [Http::response([], 500), Http::response([], 500)];
 }
 
 function fakeOpenAI(array $responses): ArrayObject
