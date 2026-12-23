@@ -22,7 +22,7 @@ export function ContentList({ items }: { items: ContentShare[] }) {
 
     return (
         <div className="-mx-1 overflow-x-auto px-1">
-            <table className="w-full min-w-[18rem] border-collapse text-left">
+            <table className="w-full border-collapse text-left">
                 <caption className="sr-only">
                     Konten yang paling banyak menghasilkan client, dengan jumlah
                     client dan nilai kerja samanya.
@@ -65,7 +65,10 @@ export function ContentList({ items }: { items: ContentShare[] }) {
                                         channel={row.channel}
                                         className="size-3 shrink-0 text-muted-foreground sm:hidden"
                                     />
-                                    <span className="truncate">
+                                    <span
+                                        className="truncate"
+                                        title={row.source}
+                                    >
                                         {row.source}
                                     </span>
                                 </span>

@@ -33,10 +33,10 @@ export function ShareList({
 
     return (
         <>
-            <p className="mb-1 flex items-center gap-3 text-[0.6875rem] font-bold tracking-[0.08em] text-muted-foreground uppercase">
-                <span className="w-[5.5rem] shrink-0">{columnLabel}</span>
+            <p className="mb-1 flex items-center gap-2 text-[0.6875rem] font-bold tracking-[0.08em] text-muted-foreground uppercase">
+                <span className="w-[32%] max-w-40 shrink-0">{columnLabel}</span>
                 <span className="min-w-0 flex-1" />
-                <span className="w-7 shrink-0 text-right">Client</span>
+                <span className="w-12 shrink-0 text-right">Client</span>
                 <span className="w-16 shrink-0 text-right">Nilai</span>
             </p>
 
@@ -56,9 +56,10 @@ export function ShareList({
                             <button
                                 type="button"
                                 onClick={() => onPick(on ? null : item.key)}
+                                title={item.label}
                                 aria-pressed={on}
                                 className={cn(
-                                    'group/share -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-1.5 text-left text-[0.8438rem] transition-colors',
+                                    'group/share -mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.8438rem] transition-colors',
                                     on
                                         ? 'bg-primary-soft'
                                         : 'hover:bg-neutral-soft',
@@ -66,7 +67,7 @@ export function ShareList({
                             >
                                 <span
                                     className={cn(
-                                        'w-[5.5rem] shrink-0 truncate font-bold transition-colors',
+                                        'w-[32%] max-w-40 shrink-0 truncate font-bold transition-colors',
                                         on
                                             ? 'text-primary-deep'
                                             : 'text-secondary-foreground group-hover/share:text-primary-deep',
@@ -89,7 +90,7 @@ export function ShareList({
 
                                 <span
                                     className={cn(
-                                        'w-7 shrink-0 text-right font-extrabold',
+                                        'w-12 shrink-0 text-right font-extrabold',
                                         item.count === 0 &&
                                             'text-muted-foreground',
                                     )}
@@ -99,7 +100,7 @@ export function ShareList({
                                 </span>
 
                                 <span
-                                    className="w-16 shrink-0 text-right text-xs text-muted-foreground"
+                                    className="w-16 shrink-0 text-right text-xs wrap-anywhere text-muted-foreground"
                                     data-numeric
                                 >
                                     {item.count > 0

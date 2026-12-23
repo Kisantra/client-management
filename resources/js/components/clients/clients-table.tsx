@@ -1,6 +1,8 @@
 import { Link } from '@inertiajs/react';
 import { ChevronRight } from 'lucide-react';
 import { ChannelIcon } from '@/components/leads/channel-icon';
+import { LeadOwner } from '@/components/leads/lead-owner';
+import { StageMark } from '@/components/leads/stage-mark';
 import { SortHead } from '@/components/sort-head';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { Client } from '@/data/clients';
@@ -11,7 +13,6 @@ import {
     picAndService,
     shortRupiah,
 } from '@/data/leads';
-import { useInitials } from '@/hooks/use-initials';
 import { usePermissions } from '@/hooks/use-permissions';
 import { rowLink } from '@/lib/row-link';
 import { cn } from '@/lib/utils';
@@ -41,7 +42,7 @@ export function ClientsTable({
     onToggleAll,
 }: Props) {
     const can = usePermissions();
-    const initials = useInitials();
+    const selectable = can('leads');
 
     const pickable = rows.filter((client) => client.locked === null);
     const picked = pickable.filter((client) => selected.has(client.id)).length;
@@ -49,16 +50,16 @@ export function ClientsTable({
     return (
         <>
             {/* Table at reading width; seven columns are unusable on a phone. */}
-            <div className="hidden lg:block">
+            <div className="hidden overflow-x-auto @min-[57rem]:block">
                 <table className="w-full border-collapse text-left">
                     <caption className="sr-only">
-                        Daftar client aktif beserta layanan, asal konten, nilai
-                        kerja sama, sejak kapan menjadi client, dan masa
-                        kontraknya.
+                        Daftar deal dan client aktif beserta layanan, asal
+                        konten, nilai kerja sama, sejak kapan menjadi client,
+                        dan masa kontraknya.
                     </caption>
                     <thead>
                         <tr className="group/head border-b border-border text-[0.6875rem] font-bold tracking-[0.08em] text-muted-foreground uppercase">
-                            {can('leads') && (
+                            {selectable && (
                                 <th scope="col" className="w-8 py-3 pr-3">
                                     <Checkbox
                                         checked={
@@ -83,7 +84,16 @@ export function ClientsTable({
                                 onSort={onSort}
                             />
                             <th scope="col" className="py-3 pr-4 font-bold">
+                                Tahap
+                            </th>
+                            <th scope="col" className="py-3 pr-4 font-bold">
                                 Asal
+                            </th>
+                            <th
+                                scope="col"
+                                className="w-[14%] py-3 pr-4 font-bold text-balance"
+                            >
+                                Penanggung jawab
                             </th>
                             <SortHead
                                 label="Nilai"
@@ -106,9 +116,6 @@ export function ClientsTable({
                                 onSort={onSort}
                                 align="right"
                             />
-                            <th scope="col" className="py-3 pl-6 font-bold">
-                                Penanggung jawab
-                            </th>
                         </tr>
                     </thead>
                     <tbody>
@@ -122,23 +129,24 @@ export function ClientsTable({
                                         'bg-primary-soft/50',
                                 )}
                             >
-                                <td className="w-8 pr-3">
-                                    {can('leads') && (
+                                {selectable && (
+                                    <td className="w-8 pr-3">
                                         <PickBox
                                             client={client}
                                             checked={selected.has(client.id)}
                                             onToggle={onToggle}
                                             className="py-3"
                                         />
-                                    )}
-                                </td>
+                                    </td>
+                                )}
                                 <th
                                     scope="row"
-                                    className="max-w-[18rem] py-3 pr-4 text-left font-normal"
+                                    className="w-[21%] max-w-0 py-3 pr-4 text-left font-normal"
                                 >
                                     <Link
                                         href={leadShow(client.id)}
                                         prefetch
+                                        title={client.company}
                                         className="block truncate font-bold underline decoration-transparent underline-offset-4 transition-colors hover:text-primary-deep hover:decoration-current"
                                     >
                                         {client.company}
@@ -149,16 +157,11 @@ export function ClientsTable({
                                     >
                                         {picAndService(client)}
                                     </span>
-                                    {/* Only the exception is marked: an active
-                                        client is the normal state and says
-                                        nothing, a signed deal says so. */}
-                                    {client.stage === 'deal' ? (
-                                        <span className="mt-1 inline-flex rounded-full bg-neutral-soft px-2 py-0.5 text-[0.6875rem] font-bold tracking-[0.06em] text-muted-foreground uppercase">
-                                            {client.stageLabel}
-                                        </span>
-                                    ) : null}
                                 </th>
-                                <td className="max-w-[14rem] py-3 pr-4">
+                                <td className="w-[11%] py-3 pr-4">
+                                    <StageMark stage={client.stage} />
+                                </td>
+                                <td className="w-[16%] max-w-0 py-3 pr-4">
                                     <span className="flex items-center gap-1.5 truncate text-xs font-semibold text-secondary-foreground">
                                         <ChannelIcon
                                             channel={client.channel}
@@ -168,9 +171,15 @@ export function ClientsTable({
                                             {CHANNEL_LABELS[client.channel]}
                                         </span>
                                     </span>
-                                    <span className="block truncate text-xs text-muted-foreground">
+                                    <span
+                                        title={client.source}
+                                        className="block truncate text-xs text-muted-foreground"
+                                    >
                                         {client.source}
                                     </span>
+                                </td>
+                                <td className="py-3 pr-4">
+                                    <LeadOwner owner={client.owner} />
                                 </td>
                                 <td
                                     className="py-3 pr-4 text-right font-bold whitespace-nowrap"
@@ -195,23 +204,6 @@ export function ClientsTable({
                                         endingSoonDays={endingSoonDays}
                                     />
                                 </td>
-                                <td className="py-3 pl-6 whitespace-nowrap">
-                                    {client.owner ? (
-                                        <span className="inline-flex items-center gap-2 font-semibold text-secondary-foreground">
-                                            <span
-                                                className="grid size-6 shrink-0 place-items-center rounded-full bg-primary-soft text-[0.6875rem] font-extrabold text-primary-deep"
-                                                aria-hidden
-                                            >
-                                                {initials(client.owner)}
-                                            </span>
-                                            {client.owner}
-                                        </span>
-                                    ) : (
-                                        <span className="text-xs text-muted-foreground">
-                                            Belum ditentukan
-                                        </span>
-                                    )}
-                                </td>
                             </tr>
                         ))}
                     </tbody>
@@ -220,7 +212,7 @@ export function ClientsTable({
 
             {/* Phone and tablet: one card per client, same facts, stacked. The
                 checkbox sits outside the link, which may not hold a control. */}
-            <ul className="flex flex-col lg:hidden">
+            <ul className="flex flex-col @min-[57rem]:hidden">
                 {rows.map((client) => (
                     <li
                         key={client.id}
@@ -229,12 +221,12 @@ export function ClientsTable({
                             selected.has(client.id) && 'bg-primary-soft/50',
                         )}
                     >
-                        {can('leads') && (
+                        {selectable && (
                             <PickBox
                                 client={client}
                                 checked={selected.has(client.id)}
                                 onToggle={onToggle}
-                                className="self-stretch pr-3"
+                                className="-ml-2 self-stretch px-2"
                             />
                         )}
                         <Link
@@ -243,53 +235,51 @@ export function ClientsTable({
                             className="-mr-2 flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-3.5 transition-colors hover:bg-neutral-soft"
                         >
                             <span className="min-w-0 flex-1">
-                                <span className="flex items-baseline gap-2">
-                                    <span className="min-w-0 truncate text-[0.8438rem] font-bold">
-                                        {client.company}
-                                    </span>
-                                    {client.stage === 'deal' ? (
-                                        <span className="shrink-0 rounded-full bg-neutral-soft px-2 py-0.5 text-[0.6875rem] font-bold tracking-[0.06em] text-muted-foreground uppercase">
-                                            {client.stageLabel}
-                                        </span>
-                                    ) : null}
+                                <span className="block truncate text-[0.8438rem] font-bold">
+                                    {client.company}
                                 </span>
-                                <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                                    <span className="truncate">
-                                        {client.service}
-                                    </span>
-                                    <span aria-hidden>·</span>
-                                    <span className="inline-flex items-center gap-1">
-                                        <ChannelIcon
-                                            channel={client.channel}
-                                            className="size-3"
-                                        />
-                                        {CHANNEL_LABELS[client.channel]}
-                                    </span>
+                                <span className="block truncate text-xs text-muted-foreground">
+                                    {picAndService(client)}
+                                </span>
+                                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                                    <StageMark
+                                        stage={client.stage}
+                                        className="text-foreground"
+                                    />
                                     <span aria-hidden>·</span>
                                     <span
-                                        className="font-semibold text-foreground"
                                         data-numeric
+                                        className="font-semibold text-foreground"
                                     >
                                         {shortRupiah(client.value)}
                                     </span>
                                 </span>
-                                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                                    <span>
-                                        Sejak{' '}
-                                        <span data-numeric>
-                                            {entryDate(client.since)}
-                                        </span>
+                                <span className="mt-1 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                                    <ChannelIcon
+                                        channel={client.channel}
+                                        className="size-3 shrink-0"
+                                    />
+                                    <span className="shrink-0 font-semibold text-secondary-foreground">
+                                        {CHANNEL_LABELS[client.channel]}
                                     </span>
-                                    <span aria-hidden>·</span>
+                                    {client.source && (
+                                        <span className="truncate">
+                                            · {client.source}
+                                        </span>
+                                    )}
+                                </span>
+                                <span className="mt-1.5 block">
+                                    <LeadOwner owner={client.owner} labelled />
+                                </span>
+                                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                                    <span data-numeric>
+                                        Sejak {entryDate(client.since)}
+                                    </span>
                                     <ContractMark
                                         client={client}
                                         endingSoonDays={endingSoonDays}
                                         inline
                                     />
-                                    <span aria-hidden>·</span>
-                                    <span>
-                                        {client.owner ?? 'Belum ada PJ'}
-                                    </span>
                                 </span>
                             </span>
                             <ChevronRight
@@ -363,7 +353,14 @@ function ContractMark({
     const { contract } = client;
 
     if (contract === null) {
-        return <span className="text-muted-foreground">On spot</span>;
+        return (
+            <span
+                className="text-muted-foreground"
+                title="Tanpa durasi kontrak"
+            >
+                On spot
+            </span>
+        );
     }
 
     const end = entryDate(contract.end);
@@ -405,7 +402,7 @@ function ContractMark({
 
     if (inline) {
         return (
-            <span className="whitespace-nowrap">
+            <span className="wrap-anywhere">
                 {lead} · s/d <span data-numeric>{end}</span>
             </span>
         );

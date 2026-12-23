@@ -163,6 +163,38 @@ it('reads each contract to its end, and leaves on-spot clients without one', fun
         );
 });
 
+it('counts quick filters across pages and keeps the list, values and source panels in sync', function () {
+    for ($i = 0; $i < 21; $i++) {
+        client(['company' => "Jasa $i"]);
+    }
+    client(['company' => 'Tanda tangan', 'stage' => 'deal', 'value' => 12_000_000]);
+    client(['company' => 'Channel lain', 'channel' => 'instagram', 'stage' => 'deal']);
+    client(['company' => 'Tutup', 'status' => Lead::CLOSED]);
+    $this->get(route('clients', ['channel' => 'web', 'status' => 'deal']))
+        ->assertInertia(fn ($page) => $page
+            ->where('statusCounts.semua', 22)->where('statusCounts.client', 21)->where('statusCounts.deal', 1)
+            ->where('filters.status', 'deal')->where('rows.total', 1)
+            ->where('rows.data.0.stage', 'deal')->where('summary.activeCount', 0)
+            ->where('summary.value', 12_000_000)->where('sources.0.count', 1)->where('owners.0.count', 1));
+    $this->get(route('clients', ['status' => 'client', 'page' => 2]))
+        ->assertInertia(fn ($page) => $page->where('rows.total', 21)->has('rows.data', 1));
+    $this->get(route('clients', ['status' => 'invalid']))
+        ->assertInertia(fn ($page) => $page->where('filters.status', 'semua')->where('rows.total', 23));
+});
+
+it('counts today and the last day of the warning window as ending soon', function () {
+    foreach (['2026-07-20', '2026-07-21', '2026-08-20', '2026-08-21'] as $start) {
+        client(['company' => "Kontrak $start", 'contract_months' => 1, 'contract_start' => $start]);
+    }
+    client(['stage' => 'deal']);
+    foreach (['segera' => 2, 'habis' => 1, 'on-spot' => 1] as $status => $count) {
+        $this->get(route('clients', ['status' => $status, 'periode' => 'bulan-ini']))
+            ->assertInertia(fn ($page) => $page->where('statusCounts.semua', 5)
+                ->where('statusCounts.'.$status, $count)->where('rows.total', $count)
+                ->where('summary.count', $count));
+    }
+});
+
 it('saves a contract term from the lead form, and drops it for an on-spot client', function () {
     $fields = [
         'entity' => 'PT',

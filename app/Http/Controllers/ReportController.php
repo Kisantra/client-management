@@ -119,7 +119,14 @@ class ReportController extends Controller
             'pj' => ['sometimes', 'string', 'max:255'],
             'layanan' => [$content ? 'prohibited' : 'sometimes', 'string', 'max:255'],
             'hasil' => [$content ? 'prohibited' : 'sometimes', 'in:semua,berhasil,belum'],
-            'tahap' => [$content ? 'prohibited' : 'sometimes', Rule::in(Pipeline::keys())],
+            'tahap' => [
+                $content ? 'prohibited' : 'required_with:jalur', 'string',
+                Rule::in($request->query('jalur') === 'belum' ? array_slice(Pipeline::keys(), 0, -1) : Pipeline::keys()),
+            ],
+            'jalur' => [
+                $content || $request->query('metrik') !== 'leads' ? 'prohibited' : 'sometimes',
+                'string', 'in:belum,aktif,mandek,berhenti', 'prohibits:aktif,berhenti',
+            ],
             'berhenti' => [$content ? 'prohibited' : 'sometimes', 'in:1'],
             'aktif' => [$content ? 'prohibited' : 'sometimes', 'in:1'],
             'page' => ['sometimes', 'integer', 'between:1,1000000'],

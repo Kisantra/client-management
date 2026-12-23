@@ -1,4 +1,10 @@
-import { Calculator, Handshake, UsersRound, Wallet } from 'lucide-react';
+import {
+    Calculator,
+    ChevronRight,
+    Handshake,
+    UsersRound,
+    Wallet,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { rupiah } from '@/data/leads';
@@ -35,6 +41,30 @@ export function Money({ amount }: { amount: number }) {
     );
 }
 
+export function SummaryGrid({
+    label,
+    loading,
+    children,
+}: {
+    label: string;
+    loading: boolean;
+    children: ReactNode;
+}) {
+    return (
+        <section
+            aria-label={label}
+            aria-live="polite"
+            aria-busy={loading}
+            className={cn(
+                'grid grid-cols-2 gap-2.5 transition-opacity sm:gap-3 @min-[44rem]:grid-cols-4',
+                loading && 'opacity-60',
+            )}
+        >
+            {children}
+        </section>
+    );
+}
+
 export function LeadSummary({
     totals,
     closed,
@@ -56,15 +86,7 @@ export function LeadSummary({
     } = totals;
 
     return (
-        <section
-            aria-label="Ringkasan lead"
-            aria-live="polite"
-            aria-busy={loading}
-            className={cn(
-                'grid grid-cols-2 gap-2.5 transition-opacity sm:gap-3 @min-[44rem]:grid-cols-4',
-                loading && 'opacity-60',
-            )}
-        >
+        <SummaryGrid label="Ringkasan lead" loading={loading}>
             <Metric
                 label="Jumlah lead"
                 icon={UsersRound}
@@ -118,39 +140,62 @@ export function LeadSummary({
                     )
                 }
             />
-        </section>
+        </SummaryGrid>
     );
 }
 
-function Metric({
+export function Metric({
     label,
     icon: Icon,
     anchor = false,
     value,
     caption,
+    action,
 }: {
     label: string;
     icon: LucideIcon;
     anchor?: boolean;
     value: ReactNode;
     caption: ReactNode;
+    action?: { label: string; onClick: () => void };
 }) {
+    const Element = action ? 'button' : 'div';
+
     return (
-        <div
+        <Element
+            type={action ? 'button' : undefined}
+            onClick={action?.onClick}
+            title={action?.label}
             className={cn(
                 '@container flex min-w-0 flex-col rounded-xl border p-3 sm:p-4',
+                action &&
+                    'text-left transition-colors hover:border-primary/40 hover:bg-neutral-soft focus-visible:outline-2 focus-visible:outline-primary',
                 anchor
                     ? 'border-transparent bg-[linear-gradient(150deg,var(--primary),var(--primary-deep))] text-primary-foreground shadow-teal'
                     : 'border-border bg-card text-card-foreground shadow-lift',
             )}
         >
-            <div
+            <span
                 className={cn(
                     'flex items-center justify-between gap-1 text-xs font-semibold @min-[11rem]:text-[0.8438rem]',
                     !anchor && 'text-secondary-foreground',
                 )}
             >
-                {label}
+                <span
+                    className={
+                        action
+                            ? 'inline-flex items-center gap-1 text-primary-deep'
+                            : undefined
+                    }
+                >
+                    {label}
+                    {action && (
+                        <ChevronRight
+                            aria-hidden
+                            className="size-3.5 shrink-0"
+                        />
+                    )}
+                </span>
                 <span
                     className={cn(
                         'hidden size-7 shrink-0 place-items-center rounded-sm @min-[10rem]:grid',
@@ -161,14 +206,14 @@ function Metric({
                 >
                     <Icon className="size-4" strokeWidth={1.75} aria-hidden />
                 </span>
-            </div>
-            <p
+            </span>
+            <span
                 className="mt-2 text-xl leading-tight font-extrabold tracking-[-0.035em] @min-[9.5rem]:text-2xl @min-[12rem]:text-[1.875rem]"
                 data-numeric
             >
                 {value}
-            </p>
-            <p
+            </span>
+            <span
                 className={cn(
                     'mt-1 text-xs font-medium',
                     !anchor && 'text-muted-foreground',
@@ -176,7 +221,8 @@ function Metric({
                 data-numeric
             >
                 {caption}
-            </p>
-        </div>
+            </span>
+            {action && <span className="sr-only">{action.label}</span>}
+        </Element>
     );
 }

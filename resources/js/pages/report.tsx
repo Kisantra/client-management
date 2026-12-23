@@ -26,6 +26,7 @@ import type { PatternsData } from '@/components/report/content-patterns';
 import { ContentProduction } from '@/components/report/content-production';
 import type { Detail, Inspect } from '@/components/report/detail-sheet';
 import { DetailSheet, readDetail } from '@/components/report/detail-sheet';
+import { funnelAnalysis } from '@/components/report/funnel';
 import { GoalChart } from '@/components/report/goal-chart';
 import type { Breakdown } from '@/components/report/lead-breakdown';
 import { LeadBreakdown } from '@/components/report/lead-breakdown';
@@ -33,6 +34,7 @@ import { LeadSources } from '@/components/report/lead-sources';
 import type { LeadSource } from '@/components/report/lead-sources';
 import { MetricStrip, MetricHistory } from '@/components/report/metric-strip';
 import { RangePicker } from '@/components/report/range-picker';
+import { ReportInsights } from '@/components/report/report-insights';
 import { Segmented } from '@/components/report/report-section';
 import type { Figure, Trend } from '@/components/report/report-trend';
 import { TrendChart } from '@/components/report/report-trend';
@@ -177,6 +179,8 @@ export default function ReportPage(props: Props) {
         router.push(detailVisit(target));
     };
     const empty = summary.every((item) => !item.value && !item.was);
+    const funnel =
+        props.kind === 'leads' ? funnelAnalysis(props.funnel) : undefined;
     const title = kind === 'leads' ? 'Leads' : 'Konten';
     const go = (query: Record<string, string>, tab: Kind = kind) => {
         if (pending) {
@@ -406,6 +410,35 @@ export default function ReportPage(props: Props) {
                             select={(f) => inspect({ metrik: f.key })}
                         />
                     </div>
+                    {period.start <= today && (
+                        <ReportInsights
+                            key={kind + period.slug}
+                            figures={summary}
+                            funnel={funnel}
+                            targets={targets}
+                            today={today}
+                            end={period.end}
+                            sources={
+                                props.kind === 'leads'
+                                    ? props.sources
+                                    : undefined
+                            }
+                            dueToday={
+                                trend.current.find((bucket) => bucket.dueToday)
+                                    ?.dueToday ?? 0
+                            }
+                            inspect={inspect}
+                            choose={(key) => {
+                                chooseGoal(key);
+                                requestAnimationFrame(() => {
+                                    const chart =
+                                        document.getElementById('goal-chart');
+                                    chart?.focus({ preventScroll: true });
+                                    chart?.scrollIntoView({ block: 'nearest' });
+                                });
+                            }}
+                        />
+                    )}
                     {showHistory && (
                         <MetricHistory
                             inspect={inspect}
@@ -485,13 +518,14 @@ export default function ReportPage(props: Props) {
                             )}
                         </div>
                     )}
-                    {props.kind === 'leads' ? (
+                    {props.kind === 'leads' && funnel && (
                         <LeadBreakdown
                             inspect={inspect}
                             people={props.people}
-                            funnel={props.funnel}
+                            funnel={funnel}
                         />
-                    ) : (
+                    )}
+                    {props.kind === 'konten' && (
                         <>
                             {(!empty || props.top.posts.length > 0) && (
                                 <TopContent

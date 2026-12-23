@@ -1,8 +1,10 @@
 import type { Inspect } from '@/components/report/detail-sheet';
-import { nf, nf1, ReportSection } from '@/components/report/report-section';
+import type { Funnel, FunnelStage } from '@/components/report/funnel';
+import { LeadFunnel } from '@/components/report/lead-funnel';
+import { nf, ReportSection } from '@/components/report/report-section';
 
 export type Breakdown = {
-    funnel: { key: string; label: string; count: number; share: number }[];
+    funnel: FunnelStage[];
     people: { name: string; leads: number; clients: number; closed: number }[];
 };
 
@@ -10,7 +12,8 @@ export function LeadBreakdown({
     funnel,
     people,
     inspect,
-}: Breakdown & {
+}: Pick<Breakdown, 'people'> & {
+    funnel: Funnel;
     inspect: Inspect;
 }) {
     if (!people.length) {
@@ -18,51 +21,8 @@ export function LeadBreakdown({
     }
 
     return (
-        <div className="grid min-w-0 gap-4 @min-[54rem]:grid-cols-2">
-            <ReportSection
-                title="Perjalanan lead"
-                description="Jumlah lead yang masuk pada periode ini dan sudah mencapai tiap tahap."
-            >
-                <ol
-                    className="flex flex-1 flex-col justify-between gap-3"
-                    data-numeric
-                >
-                    {funnel.map((stage) => (
-                        <li key={stage.key}>
-                            <button
-                                type="button"
-                                className="grid w-full grid-cols-[6rem_1fr_2rem_3.5rem] items-center gap-2 rounded-md py-1 text-left text-[0.8438rem] hover:bg-neutral-soft focus-visible:outline-primary"
-                                aria-haspopup="dialog"
-                                onClick={() =>
-                                    inspect({
-                                        metrik: 'leads',
-                                        tahap: stage.key,
-                                    })
-                                }
-                            >
-                                <span className="font-semibold">
-                                    {stage.label}
-                                </span>
-                                <span
-                                    className="h-3 overflow-hidden rounded-sm bg-neutral-soft"
-                                    aria-hidden
-                                >
-                                    <span
-                                        className="block h-full rounded-sm bg-primary"
-                                        style={{ width: stage.share + '%' }}
-                                    />
-                                </span>
-                                <span className="text-right font-bold">
-                                    {nf.format(stage.count)}
-                                </span>
-                                <span className="text-right text-xs text-muted-foreground">
-                                    {nf1.format(stage.share)}%
-                                </span>
-                            </button>
-                        </li>
-                    ))}
-                </ol>
-            </ReportSection>
+        <div className="grid min-w-0 items-start gap-4 @min-[54rem]:grid-cols-[minmax(0,1.35fr)_minmax(21rem,1fr)]">
+            <LeadFunnel inspect={inspect} funnel={funnel} />
             <ReportSection
                 title="Hasil per PJ"
                 description="Lead yang masuk pada periode ini, dikelompokkan menurut PJ saat ini."

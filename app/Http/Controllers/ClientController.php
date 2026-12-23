@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Lead;
+use App\Support\Dates;
 use App\Support\DayAgenda;
 use App\Support\Period;
 use App\Support\Pipeline;
@@ -72,6 +73,7 @@ class ClientController extends Controller
         return Inertia::render('clients', [
             'filters' => $filters,
             'period' => $period->toArray(),
+            'periodDates' => Dates::range($period->from, $period->to),
             'total' => $this->base()->count(),
             'deletedClients' => fn () => RolePermissions::manages('leads')
                 ? $this->base()->onlyTrashed()->latest('deleted_at')->latest('id')
@@ -89,6 +91,7 @@ class ClientController extends Controller
              | a channel or a person never hides the size of the ones not picked.
              */
             'channels' => $this->channels($this->matching($filters, $period, except: 'channel')),
+            'statusCounts' => $this->statusCounts($this->matching($filters, $period, except: 'status')),
             'owners' => $this->owners($this->matching($filters, $period, except: 'pj')),
             'sources' => $this->sources(clone $matching),
             'services' => $this->serviceOptions(),
@@ -153,7 +156,7 @@ class ClientController extends Controller
     /**
      * The filters the list is read through, normalised and safe to trust.
      *
-     * @return array{q: string, layanan: string, channel: array<int, string>, pj: string, urut: string, periode: string, dari: string, sampai: string}
+     * @return array{q: string, status: string, layanan: string, channel: array<int, string>, pj: string, urut: string, periode: string, dari: string, sampai: string}
      */
     private function filters(Request $request, Period $period): array
     {
@@ -166,10 +169,12 @@ class ClientController extends Controller
         };
 
         $urut = (string) $request->query('urut', 'sejak');
+        $status = $request->query('status');
         $custom = $period->key === 'khusus';
 
         return [
             'q' => trim((string) $request->query('q', '')),
+            'status' => in_array($status, [...Lead::SIGNED, 'habis', 'segera', 'on-spot'], true) ? $status : 'semua',
             'layanan' => $pick('layanan'),
             'channel' => $this->pickedChannels($request->query('channel')),
             'pj' => $pick('pj'),
@@ -212,6 +217,17 @@ class ClientController extends Controller
     private function matching(array $filters, Period $period, ?string $except = null): Builder
     {
         return $this->base()
+            ->when($except !== 'status' && $filters['status'] !== 'semua', function (Builder $query) use ($filters) {
+                $today = DayAgenda::today();
+
+                return match ($filters['status']) {
+                    'habis' => $query->whereDate('contract_ends_at', '<', $today),
+                    'segera' => $query->whereDate('contract_ends_at', '>=', $today)
+                        ->whereDate('contract_ends_at', '<=', $today->copy()->addDays(self::ENDING_SOON_DAYS)),
+                    'on-spot' => $query->whereNull('contract_ends_at'),
+                    default => $query->where('stage', $filters['status']),
+                };
+            })
             ->when(
                 ! $period->isOpen(),
                 fn (Builder $query) => $query->whereBetween('stage_changed_at', $period->bounds()),
@@ -241,6 +257,35 @@ class ClientController extends Controller
                     ->orWhere('owner', 'like', $like)
                     ->orWhere('city', 'like', $like));
             });
+    }
+
+    /**
+     * Count all pages with the other filters applied. Contract groups can
+     * include both signed stages, so they are not added to the total.
+     *
+     * @param  Builder<Lead>  $query
+     * @return array<string, int>
+     */
+    private function statusCounts(Builder $query): array
+    {
+        $today = DayAgenda::today();
+        $counts = $query->toBase()
+            ->selectRaw('count(*) as total, count(case when stage = ? then 1 end) as deals', ['deal'])
+            ->selectRaw('count(case when date(contract_ends_at) < ? then 1 end) as expired', [$today->toDateString()])
+            ->selectRaw('count(case when date(contract_ends_at) between ? and ? then 1 end) as soon', [
+                $today->toDateString(), $today->copy()->addDays(self::ENDING_SOON_DAYS)->toDateString(),
+            ])
+            ->selectRaw('count(*) - count(contract_ends_at) as spot')
+            ->first();
+
+        return [
+            'semua' => (int) $counts->total,
+            'deal' => (int) $counts->deals,
+            'client' => (int) $counts->total - (int) $counts->deals,
+            'segera' => (int) $counts->soon,
+            'habis' => (int) $counts->expired,
+            'on-spot' => (int) $counts->spot,
+        ];
     }
 
     /** @return array<int, string> */

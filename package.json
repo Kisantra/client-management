@@ -10,6 +10,7 @@
         "format:check": "prettier --check resources/",
         "lint": "eslint . --fix",
         "lint:check": "eslint .",
+        "test:reports": "node --experimental-strip-types --test tests/js/report-insights.test.mjs",
         "types:check": "tsc --noEmit"
     },
     "devDependencies": {
