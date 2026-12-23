@@ -1,6 +1,7 @@
 import { Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ChannelIcon } from '@/components/leads/channel-icon';
+import type { Inspect } from '@/components/report/detail-sheet';
 import {
     ReportEmpty,
     ReportSection,
@@ -61,7 +62,13 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
  * leads while LinkedIn brings the most money, and a card that only counts
  * heads would hide the channel worth the most.
  */
-export function LeadSources({ sources }: { sources: LeadSource[] }) {
+export function LeadSources({
+    sources,
+    inspect,
+}: {
+    sources: LeadSource[];
+    inspect: Inspect;
+}) {
     const [metric, setMetric] = useState<Metric>('leads');
     const [active, setActive] = useState<string | null>(null);
 
@@ -177,6 +184,12 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
                                             }
                                             strokeDasharray={`${drawn ? Math.max(length - gap, 0.5) : 0} ${CIRCUMFERENCE}`}
                                             strokeDashoffset={-starts[at]}
+                                            onClick={() =>
+                                                inspect({
+                                                    metrik: metric,
+                                                    channel: row.key,
+                                                })
+                                            }
                                             onPointerEnter={() =>
                                                 setActive(row.key)
                                             }
@@ -230,6 +243,13 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
                                     <li key={row.key}>
                                         <button
                                             type="button"
+                                            aria-haspopup="dialog"
+                                            onClick={() =>
+                                                inspect({
+                                                    metrik: metric,
+                                                    channel: row.key,
+                                                })
+                                            }
                                             onPointerEnter={() =>
                                                 setActive(row.key)
                                             }
@@ -297,13 +317,23 @@ export function LeadSources({ sources }: { sources: LeadSource[] }) {
                     {/* The three sums a reader reaches for next, so nobody
                         adds up the legend by hand. */}
                     <dl className="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-3">
-                        <Fact label="Lead" value={nf.format(leads)} />
                         <Fact
+                            label="Lead"
+                            value={nf.format(leads)}
+                            open={() => inspect({ metrik: 'leads' })}
+                        />
+                        <Fact
+                            open={() =>
+                                inspect({ metrik: 'leads', aktif: '1' })
+                            }
                             label="% client aktif"
                             value={nf1.format((100 * clients) / leads) + '%'}
                             hint="Persentase lead dari periode ini yang kini menjadi client aktif."
                         />
                         <Fact
+                            open={() =>
+                                inspect({ metrik: 'leads', aktif: '1' })
+                            }
                             label="Kini client"
                             value={nf.format(clients)}
                             hint="Lead dari periode ini yang kini menjadi client aktif."
@@ -319,13 +349,15 @@ function Fact({
     label,
     value,
     hint,
+    open,
 }: {
     label: string;
     value: string;
     hint?: string;
+    open: () => void;
 }) {
     return (
-        <div className="min-w-0" title={hint}>
+        <div className="relative min-w-0" title={hint}>
             <dt className="truncate text-[0.6875rem] font-bold tracking-[0.06em] text-muted-foreground uppercase">
                 {label}
             </dt>
@@ -333,7 +365,15 @@ function Fact({
                 className="mt-1 truncate text-base font-extrabold tracking-[-0.02em]"
                 data-numeric
             >
-                {value}
+                <button
+                    type="button"
+                    aria-label={label + ' ' + value}
+                    aria-haspopup="dialog"
+                    onClick={open}
+                    className="after:absolute after:inset-0 hover:text-primary-deep hover:underline focus-visible:outline-primary"
+                >
+                    {value}
+                </button>
             </dd>
         </div>
     );

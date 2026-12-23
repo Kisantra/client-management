@@ -4,7 +4,9 @@ namespace App\Support;
 
 use App\Models\Content;
 use App\Models\Lead;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /** The headline and the plotted buckets share one count, including zero-activity days. */
 final class ReportMetrics
@@ -77,9 +79,32 @@ final class ReportMetrics
         ];
     }
 
-    private static function conversionRate(int $converted, int $leads): ?float
+    /** @return list<string> */
+    public static function keys(bool $content): array
+    {
+        return array_keys($content ? self::CONTENT : self::LEADS);
+    }
+
+    public static function conversionRate(int $converted, int $leads): ?float
     {
         return $leads > 0 ? round(100 * $converted / $leads, 2) : null;
+    }
+
+    /** @return Builder<Lead> */
+    public static function withFirstSigning(Report $period): Builder
+    {
+        // Group before joining so Deal → Client never duplicates a row, even across chart buckets.
+        $signings = DB::table('lead_stage_events')
+            ->whereIn('stage', Lead::SIGNED)
+            ->whereBetween('entered_at', [$period->start, $period->end])
+            ->selectRaw('lead_id, min(entered_at) as first_visit')->groupBy('lead_id');
+
+        return Lead::query()->leftJoinSub($signings, 'signings', 'signings.lead_id', '=', 'leads.id');
+    }
+
+    public static function contentState(string $status, string $scheduled, string $today): string
+    {
+        return $status === Content::PUBLISHED ? 'published' : ($scheduled < $today ? 'late' : 'upcoming');
     }
 
     /** @return list<array<string, int|float|string|null>> */
@@ -88,7 +113,9 @@ final class ReportMetrics
         $range = [$period->start, $period->end];
         /** @var array<string, int> $empty */
         $empty = array_fill_keys(array_keys($content ? self::CONTENT : self::LEADS), 0);
-        if (! $content) {
+        if ($content) {
+            $empty['onTime'] = $empty['assessed'] = 0;
+        } else {
             $empty['converted'] = 0;
         }
         $rows = [];
@@ -108,13 +135,20 @@ final class ReportMetrics
             $today = DayAgenda::today()->toDateString();
             $schedule = Content::whereBetween('scheduled_for', $range)
                 ->selectRaw('scheduled_for, status, count(*) as total')
+                ->selectRaw('count(published_at) as dated, sum(case when published_at <= scheduled_for then 1 else 0 end) as punctual')
                 ->groupBy('scheduled_for', 'status')->toBase()->get();
             foreach ($schedule as $slot) {
                 $at = $index($slot->scheduled_for);
-                $state = $slot->status === Content::PUBLISHED ? 'published'
-                    : ($slot->scheduled_for < $today ? 'late' : 'upcoming');
+                $state = self::contentState($slot->status, $slot->scheduled_for, $today);
                 $rows[$at]['planned'] += (int) $slot->total;
                 $rows[$at][$state] += (int) $slot->total;
+                // Only a dated publication or an overdue item can be assessed.
+                if ($state === 'published') {
+                    $rows[$at]['onTime'] += (int) $slot->punctual;
+                    $rows[$at]['assessed'] += (int) $slot->dated;
+                } elseif ($state === 'late') {
+                    $rows[$at]['assessed'] += (int) $slot->total;
+                }
             }
 
             return $rows;
@@ -131,12 +165,8 @@ final class ReportMetrics
 
         // The signing chart follows the event date. Conversion follows the arrival date
         // and only considers leads that entered during this same reporting window.
-        $events = Lead::query()
-            ->join('lead_stage_events as events', 'events.lead_id', '=', 'leads.id')
-            ->whereIn('events.stage', Lead::SIGNED)
-            ->whereBetween('events.entered_at', $range)
-            ->selectRaw('leads.entered_at as arrival, min(events.entered_at) as first_visit')
-            ->groupBy('leads.id', 'leads.entered_at')->toBase()->get();
+        $events = self::withFirstSigning($period)->whereNotNull('first_visit')
+            ->select(['leads.entered_at as arrival', 'first_visit'])->toBase()->get();
         foreach ($events as $event) {
             $rows[$index($event->first_visit)]['signed']++;
             if (Carbon::parse($event->arrival)->betweenIncluded($period->start, $period->end)) {

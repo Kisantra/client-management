@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Letter;
 use App\Support\NotificationFeed;
+use App\Support\ReportTargets;
 use App\Support\RolePermissions;
 use Closure;
 use Illuminate\Http\Request;
@@ -35,6 +36,9 @@ class AuthorizeCrmAction
         }
         if ($request->routeIs('team.permissions.update')) {
             return $request->user()->is_active && $request->user()->access_role === 'admin';
+        }
+        if ($request->routeIs('report.targets')) {
+            return ReportTargets::canEdit();
         }
         if ($request->routeIs('install.qr')) {
             return true;

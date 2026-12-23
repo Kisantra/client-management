@@ -5,7 +5,7 @@
  * The toolbar, linked metrics and the two graphs share the first desktop viewport.
  * Classic strip within Kisantra's existing report sheet, stacked on mobile.
  */
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ChevronDown,
     ChevronLeft,
@@ -16,22 +16,28 @@ import {
     Users,
     Layers3,
     LoaderCircle,
+    MousePointerClick,
     ChartNoAxesCombined,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ContentPatterns } from '@/components/report/content-patterns';
 import type { PatternsData } from '@/components/report/content-patterns';
 import { ContentProduction } from '@/components/report/content-production';
+import type { Detail, Inspect } from '@/components/report/detail-sheet';
+import { DetailSheet, readDetail } from '@/components/report/detail-sheet';
+import { GoalChart } from '@/components/report/goal-chart';
 import type { Breakdown } from '@/components/report/lead-breakdown';
 import { LeadBreakdown } from '@/components/report/lead-breakdown';
 import { LeadSources } from '@/components/report/lead-sources';
 import type { LeadSource } from '@/components/report/lead-sources';
 import { MetricStrip, MetricHistory } from '@/components/report/metric-strip';
 import { RangePicker } from '@/components/report/range-picker';
+import { Segmented } from '@/components/report/report-section';
 import type { Figure, Trend } from '@/components/report/report-trend';
 import { TrendChart } from '@/components/report/report-trend';
-
+import { TargetEditor } from '@/components/report/target-editor';
+import type { Goal, ReportTargets } from '@/components/report/target-progress';
 import { TopContent } from '@/components/report/top-content';
 import type { TopContentData } from '@/components/report/top-content';
 import {
@@ -71,6 +77,7 @@ type Props = {
         forward: Record<string, string> | null;
     };
     summary: Figure[];
+    targets: ReportTargets;
     historyLabels: string[];
     trend: Trend;
     generatedAt: string;
@@ -98,15 +105,77 @@ export default function ReportPage(props: Props) {
         previous,
         steps,
         summary,
+        targets,
         trend,
         generatedAt,
     } = props;
     const can = usePermissions();
-    const [metric, setMetric] = useState<Figure['key'] | null>(null);
+    const detail = readDetail(usePage().url, summary);
+    const [metric, setMetric] = useState<Figure['key'] | null>(
+        detail?.metrik ?? null,
+    );
+    const trigger = useRef<HTMLElement | null>(null);
     const [showHistory, setShowHistory] = useState(false);
     const [pending, setPending] = useState(false);
     const [failed, setFailed] = useState(false);
-    const selected = summary.find((f) => f.key === metric) ?? summary[0];
+    const [plot, setPlot] = useState<'daily' | 'on_time' | null>(null);
+    const options = Object.keys(targets.chart) as Goal[];
+    const firstGoal = options[0];
+    const requested = summary.find((f) => f.key === (detail?.metrik ?? metric));
+    const defaultKey = firstGoal === 'on_time' ? 'published' : firstGoal;
+    const selected =
+        requested ?? summary.find((f) => f.key === defaultKey) ?? summary[0];
+    const matching = options.find((key) => key === selected.key);
+    const goal =
+        plot === 'daily'
+            ? undefined
+            : plot === 'on_time' && targets.chart.on_time
+              ? 'on_time'
+              : requested
+                ? matching
+                : firstGoal;
+    const series = goal && targets.chart[goal];
+    const chooseGoal = (key: Goal) => {
+        setPlot(key === 'on_time' ? 'on_time' : null);
+        setMetric(key === 'on_time' ? 'published' : key);
+    };
+    const switcher = firstGoal && (
+        <Segmented
+            label="Tampilan grafik"
+            value={series ? 'target' : 'daily'}
+            options={[
+                { value: 'daily', label: 'Tren harian' },
+                { value: 'target', label: 'Target vs aktual' },
+            ]}
+            onChange={(next) => {
+                if (next === 'daily') {
+                    setPlot('daily');
+                } else {
+                    chooseGoal(matching ?? firstGoal);
+                }
+            }}
+        />
+    );
+    const detailVisit = (target?: Detail) => ({
+        url: reportIndex.url({
+            query: { jenis: kind, ...period.query, ...target },
+        }),
+        preserveScroll: true,
+        preserveState: true,
+    });
+    const inspect: Inspect = (target) => {
+        trigger.current =
+            document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null;
+        setMetric(target.metrik);
+
+        if (plot === 'on_time') {
+            setPlot(null);
+        }
+
+        router.push(detailVisit(target));
+    };
     const empty = summary.every((item) => !item.value && !item.was);
     const title = kind === 'leads' ? 'Leads' : 'Konten';
     const go = (query: Record<string, string>, tab: Kind = kind) => {
@@ -123,6 +192,12 @@ export default function ReportPage(props: Props) {
                 onStart: () => {
                     setPending(true);
                     setFailed(false);
+                },
+                onSuccess: () => {
+                    if (tab !== kind) {
+                        setPlot(null);
+                        setMetric(null);
+                    }
                 },
                 onError: () => setFailed(true),
                 onFinish: () => setPending(false),
@@ -298,19 +373,47 @@ export default function ReportPage(props: Props) {
                     )}
                     inert={pending}
                 >
-                    <MetricStrip
-                        figures={summary}
-                        labels={props.historyLabels}
-                        selected={selected}
-                        select={(f) => setMetric(f.key)}
-                    />
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 print:hidden">
+                            <p className="flex items-center gap-1.5 text-xs text-secondary-foreground">
+                                <MousePointerClick
+                                    aria-hidden
+                                    className="size-4 shrink-0 text-primary-deep"
+                                />
+                                <span>
+                                    Pilih kartu untuk{' '}
+                                    <span className="max-sm:hidden">
+                                        melihat tren dan{' '}
+                                    </span>
+                                    rincian.
+                                </span>
+                            </p>
+                            {targets.canEdit && (
+                                <TargetEditor targets={targets} />
+                            )}
+                        </div>
+                        {!targets.eligible && targets.months[targets.month] && (
+                            <p className="text-xs text-muted-foreground print:hidden">
+                                Progres target tersedia untuk rentang sejak
+                                tanggal 1 dalam satu bulan.
+                            </p>
+                        )}
+                        <MetricStrip
+                            figures={summary}
+                            targets={targets}
+                            labels={props.historyLabels}
+                            selected={selected}
+                            select={(f) => inspect({ metrik: f.key })}
+                        />
+                    </div>
                     {showHistory && (
                         <MetricHistory
+                            inspect={inspect}
                             figure={selected}
                             labels={props.historyLabels}
                         />
                     )}
-                    {empty ? (
+                    {empty && (
                         <section className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-5 py-10 text-center shadow-lift">
                             <h2 className="text-base font-bold">
                                 {kind === 'leads'
@@ -342,21 +445,39 @@ export default function ReportPage(props: Props) {
                                 </Link>
                             </div>
                         </section>
-                    ) : (
+                    )}
+                    {(!empty || firstGoal) && (
                         <div className="grid min-w-0 gap-4 @min-[54rem]:grid-cols-[minmax(0,1.45fr)_minmax(24rem,1fr)] @min-[96rem]:grid-cols-[minmax(0,1fr)_36rem]">
-                            <TrendChart
-                                key={kind + period.slug}
-                                figure={selected}
-                                trend={trend}
-                                today={today}
-                            />
+                            {goal && series ? (
+                                <GoalChart
+                                    key={period.slug + goal}
+                                    goal={goal}
+                                    series={series}
+                                    options={options}
+                                    trend={trend}
+                                    switcher={switcher}
+                                    choose={chooseGoal}
+                                    inspect={inspect}
+                                />
+                            ) : (
+                                <TrendChart
+                                    switcher={switcher}
+                                    inspect={inspect}
+                                    key={kind + period.slug}
+                                    figure={selected}
+                                    trend={trend}
+                                    today={today}
+                                />
+                            )}
                             {props.kind === 'leads' ? (
                                 <LeadSources
+                                    inspect={inspect}
                                     key={period.slug}
                                     sources={props.sources}
                                 />
                             ) : (
                                 <ContentProduction
+                                    inspect={inspect}
                                     key={period.slug}
                                     channels={props.channels}
                                     owners={props.owners}
@@ -366,6 +487,7 @@ export default function ReportPage(props: Props) {
                     )}
                     {props.kind === 'leads' ? (
                         <LeadBreakdown
+                            inspect={inspect}
                             people={props.people}
                             funnel={props.funnel}
                         />
@@ -388,6 +510,29 @@ export default function ReportPage(props: Props) {
                     )}
                 </div>
             </div>
+            {detail && (
+                <DetailSheet
+                    detail={detail}
+                    figure={selected}
+                    kind={kind}
+                    period={period.query}
+                    stage={
+                        props.kind === 'leads'
+                            ? props.funnel.find(
+                                  (row) => row.key === detail.tahap,
+                              )?.label
+                            : undefined
+                    }
+                    update={(target) => router.replace(detailVisit(target))}
+                    close={() => {
+                        setMetric(selected.key);
+                        router.replace(detailVisit());
+                    }}
+                    restoreFocus={() =>
+                        trigger.current?.focus({ preventScroll: true })
+                    }
+                />
+            )}
         </>
     );
 }

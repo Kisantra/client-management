@@ -4,9 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Support\DayAgenda;
 use App\Support\LeadsReport;
+use App\Support\Pipeline;
 use App\Support\Report;
+use App\Support\ReportDetails;
 use App\Support\ReportMetrics;
+use App\Support\ReportTargets;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -32,11 +38,13 @@ class ReportController extends Controller
         $report = $this->asked($request);
 
         $content = $request->query('jenis') === 'konten';
+        $metrics = ReportMetrics::forPeriod($report, $content);
 
         return Inertia::render('report', [
             'kind' => $content ? 'konten' : 'leads',
             'today' => DayAgenda::today()->toDateString(),
             'period' => $report->toArray(),
+            'targets' => ReportTargets::forReport($report, $content, $metrics['trend']),
             'previous' => $report->previous()->toArray(),
             /* Each step is the query that opens the neighbouring period, so a
                custom range steps by its own length with no special case on
@@ -49,7 +57,7 @@ class ReportController extends Controller
                     ? null
                     : $report->shifted(1)->query(),
             ],
-            ...ReportMetrics::forPeriod($report, $content),
+            ...$metrics,
             ...($content ? [
                 'channels' => $report->byChannel(),
                 'owners' => $report->byOwner(),
@@ -63,6 +71,66 @@ class ReportController extends Controller
         ]);
     }
 
+    public function updateTargets(Request $request): RedirectResponse
+    {
+        $count = ['present', 'nullable', 'integer', 'between:1,999999999'];
+        $percentage = ['present', 'nullable', 'numeric', 'decimal:0,2', 'between:0.01,100'];
+        $data = $request->validate([
+            'month' => ['required', 'date_format:Y-m', 'regex:/^[1-9][0-9]{3}-[0-9]{2}$/'],
+            'revision' => ['required', 'integer', 'min:0'],
+            'leads' => $count,
+            'signed' => $count,
+            'conversion' => $percentage,
+            'value' => ['present', 'nullable', 'integer', 'between:1,999999999999999'],
+            'published' => $count,
+            'on_time' => $percentage,
+        ], [
+            'month.*' => 'Pilih bulan dan tahun yang valid.',
+            'value.between' => 'Masukkan nilai antara Rp 1 dan Rp 999.999.999.999.999.',
+            'conversion.*' => 'Masukkan 0,01 sampai 100 dengan maksimal dua desimal.',
+            'on_time.*' => 'Masukkan 0,01 sampai 100 dengan maksimal dua desimal.',
+            '*.integer' => 'Masukkan bilangan bulat.',
+            '*.between' => 'Masukkan angka antara 1 dan 999.999.999.',
+        ]);
+
+        ReportTargets::save($data, $request->user()->id);
+        $month = Report::make(Report::MONTHLY, $data['month'].'-01');
+        $this->toast('Target '.$month->label().' disimpan.');
+
+        return back();
+    }
+
+    public function details(Request $request): JsonResponse
+    {
+        $details = $this->detailQuery($request, $request->query('jenis') === 'konten');
+
+        return response()->json($details->page())->header('Cache-Control', 'private, no-store');
+    }
+
+    private function detailQuery(Request $request, bool $content): ReportDetails
+    {
+        $filters = $request->validate([
+            'jenis' => ['sometimes', $content ? 'in:konten' : 'in:leads'],
+            'metrik' => ['required', 'string', Rule::in(ReportMetrics::keys($content))],
+            'geser' => ['sometimes', 'integer', 'between:-5,0'],
+            'awal' => ['required_with:akhir', 'date_format:Y-m-d'],
+            'akhir' => ['required_with:awal', 'date_format:Y-m-d', 'after_or_equal:awal'],
+            'channel' => ['sometimes', 'string', 'max:100'],
+            'pj' => ['sometimes', 'string', 'max:255'],
+            'layanan' => [$content ? 'prohibited' : 'sometimes', 'string', 'max:255'],
+            'hasil' => [$content ? 'prohibited' : 'sometimes', 'in:semua,berhasil,belum'],
+            'tahap' => [$content ? 'prohibited' : 'sometimes', Rule::in(Pipeline::keys())],
+            'berhenti' => [$content ? 'prohibited' : 'sometimes', 'in:1'],
+            'aktif' => [$content ? 'prohibited' : 'sometimes', 'in:1'],
+            'page' => ['sometimes', 'integer', 'between:1,1000000'],
+        ]);
+        $period = $this->asked($request)->shifted((int) ($filters['geser'] ?? 0));
+        $selection = isset($filters['awal']) ? Report::between($filters['awal'], $filters['akhir']) : $period;
+        abort_if($selection->start->lt($period->start) || $selection->end->gt($period->end), 422);
+
+        return new ReportDetails($period, $selection, $content, $filters);
+    }
+
     /**
      * The period's own rows, as a file a spreadsheet opens.
      *
@@ -74,10 +142,15 @@ class ReportController extends Controller
     {
         abort_unless(in_array($part, ['konten', 'lead'], true), 404);
 
-        $report = $this->asked($request);
-
-        $rows = $part === 'konten' ? $report->contentRows() : $report->leadRows();
-        $name = 'kisantra-'.$part.'-'.$report->slug().'.csv';
+        if ($request->has('metrik')) {
+            $details = $this->detailQuery($request, $part === 'konten');
+            $rows = $details->csv();
+            $name = 'kisantra-'.$request->query('metrik').'-'.$details->selection->slug().'.csv';
+        } else {
+            $report = $this->asked($request);
+            $rows = $part === 'konten' ? $report->contentRows() : $report->leadRows();
+            $name = 'kisantra-'.$part.'-'.$report->slug().'.csv';
+        }
 
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
@@ -92,14 +165,18 @@ class ReportController extends Controller
              */
             fwrite($out, "\xEF\xBB\xBF");
 
-            if ($rows === []) {
-                fputcsv($out, ['Tidak ada data pada periode ini']);
-            } else {
-                fputcsv($out, array_keys($rows[0]));
-
-                foreach ($rows as $row) {
-                    fputcsv($out, array_values($row));
+            $first = true;
+            foreach ($rows as $row) {
+                if ($first) {
+                    fputcsv($out, array_keys($row), escape: '');
+                    $first = false;
                 }
+                // Keep user-entered labels as text in spreadsheet applications.
+                fputcsv($out, array_map(static fn ($cell) => is_string($cell) && preg_match('/^\s*[=+@-]/u', $cell)
+                    ? "'".$cell : $cell, array_values($row)), escape: '');
+            }
+            if ($first) {
+                fputcsv($out, ['Tidak ada data pada periode ini'], escape: '');
             }
 
             fclose($out);
