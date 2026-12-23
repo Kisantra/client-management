@@ -1,6 +1,13 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Briefcase, Plus, Search, Trash2, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import {
+    Briefcase,
+    ChevronRight,
+    Plus,
+    RotateCcw,
+    Search,
+    Trash2,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { ClientLedger } from '@/components/clients/client-ledger';
 import { ClientsTable } from '@/components/clients/clients-table';
 import type { ClientSort } from '@/components/clients/clients-table';
@@ -8,6 +15,7 @@ import { ContentList } from '@/components/clients/content-list';
 import { DeletedClients } from '@/components/clients/deleted-clients';
 import type { DeletedClient } from '@/components/clients/deleted-clients';
 import { ShareList } from '@/components/clients/share-list';
+import { CountChip } from '@/components/count-chip';
 import { Panel } from '@/components/dashboard/panel';
 import { FilterSelect } from '@/components/filter-select';
 import { ChannelIcon } from '@/components/leads/channel-icon';
@@ -26,13 +34,14 @@ import type {
 import type { ChannelKey } from '@/data/dashboard';
 import { rupiah } from '@/data/leads';
 import { usePermissions } from '@/hooks/use-permissions';
+import { cn } from '@/lib/utils';
 import { clients } from '@/routes';
 import { destroy as clientsDestroy } from '@/routes/clients';
 import { create as leadsCreate } from '@/routes/leads';
 
 const SORTS: { key: ClientSort; label: string }[] = [
-    { key: 'sejak', label: 'Paling baru jadi client' },
-    { key: 'kontrak', label: 'Kontrak paling dekat habis' },
+    { key: 'sejak', label: 'Client terbaru' },
+    { key: 'kontrak', label: 'Akhir kontrak' },
     { key: 'nilai', label: 'Nilai terbesar' },
     { key: 'nama', label: 'Nama A–Z' },
 ];
@@ -50,7 +59,15 @@ const PERIODS = [
     'semua',
 ];
 
+type Status = 'semua' | 'deal' | 'client' | 'segera' | 'habis' | 'on-spot';
+
+const filterStyle =
+    'min-w-0 gap-1 px-2 text-xs sm:w-full @min-[20rem]:px-3 @min-[20rem]:text-[0.8438rem] @min-[47rem]:w-auto @min-[47rem]:grow @min-[58rem]:grow-0 data-[size=default]:h-[2.625rem] [&_[data-slot=select-value]]:truncate [&_[data-slot=select-value]]:block';
+const activeFilter =
+    'border-primary/30 bg-primary-soft text-primary-deep dark:bg-primary-soft';
+
 type Filters = {
+    status: Status;
     q: string;
     layanan: string;
     /** The channels picked; empty means every channel. */
@@ -68,6 +85,8 @@ type Props = {
     deletedClients: DeletedClient[];
     filters: Filters;
     period: Period;
+    periodDates: string;
+    statusCounts: Record<Status, number>;
     /** Active clients before any filter: decides which empty state shows. */
     total: number;
     /** Days before its end that a contract counts as running out. */
@@ -89,6 +108,7 @@ type Props = {
 
 /** Only the parameters that differ from the default ride in the URL. */
 const DEFAULTS: Record<string, string> = {
+    status: 'semua',
     layanan: 'semua',
     pj: 'semua',
     urut: 'sejak',
@@ -102,6 +122,8 @@ export default function Clients({
     deletedClients,
     filters,
     period,
+    periodDates,
+    statusCounts,
     total,
     endingSoonDays,
     summary,
@@ -118,6 +140,45 @@ export default function Clients({
     /* Ticked ahead of the server too: a second box ticked before the first
        answer lands must add to the pick, not replace it. */
     const [channelPick, setChannelPick] = useState(filters.channel);
+    const [loading, setLoading] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const quickFilters = useRef<HTMLDivElement>(null);
+    const [atEnd, setAtEnd] = useState(false);
+
+    // Reveal a bookmarked or reset filter without moving the page vertically.
+    useEffect(() => {
+        const strip = quickFilters.current;
+        const active = strip?.querySelector<HTMLElement>(
+            '[aria-pressed="true"]',
+        );
+
+        if (!strip || !active) {
+            return;
+        }
+
+        const reveal = () => {
+            const left = active.offsetLeft - strip.scrollLeft;
+
+            if (left < 0 || left + active.offsetWidth > strip.clientWidth) {
+                strip.scrollLeft =
+                    active.offsetLeft -
+                    (strip.clientWidth - active.offsetWidth) / 2;
+            }
+        };
+        const observer = new ResizeObserver(reveal);
+        observer.observe(strip);
+
+        return () => observer.disconnect();
+    }, [filters.status]);
+
+    useEffect(
+        () => () => {
+            if (typing.current) {
+                clearTimeout(typing.current);
+            }
+        },
+        [],
+    );
 
     /*
      | Picked for deletion, on this page only: a filter or page change starts
@@ -163,10 +224,15 @@ export default function Clients({
     };
 
     const go = (patch: Record<string, string | number | null>) => {
+        if (typing.current) {
+            clearTimeout(typing.current);
+        }
+
         setSelected(new Set());
 
         const next: Record<string, string> = {
             q: query,
+            status: filters.status,
             layanan: filters.layanan,
             // One comma-joined parameter rather than `channel[0]=…&channel[1]=…`.
             channel: channelPick.join(','),
@@ -181,9 +247,9 @@ export default function Clients({
             next[key] = value === null ? '' : String(value);
         }
 
-        // A filter change restarts paging: page 3 of a 1-page result is a dead end.
-        if (!('page' in patch)) {
-            delete next.page;
+        if (next.periode !== 'khusus') {
+            delete next.dari;
+            delete next.sampai;
         }
 
         for (const key of Object.keys(next)) {
@@ -196,6 +262,17 @@ export default function Clients({
             preserveState: true,
             preserveScroll: true,
             replace: true,
+            onStart: () => {
+                setFailed(false);
+                setLoading(true);
+            },
+            onFinish: () => setLoading(false),
+            onNetworkError: () => {
+                setFailed(true);
+                setChannelPick(filters.channel);
+
+                return false;
+            },
         });
     };
 
@@ -210,6 +287,7 @@ export default function Clients({
     };
 
     const hasFilters =
+        filters.status !== 'semua' ||
         filters.q !== '' ||
         filters.layanan !== 'semua' ||
         filters.channel.length > 0 ||
@@ -219,97 +297,157 @@ export default function Clients({
     const reset = () => {
         setQuery('');
         setChannelPick([]);
-        setSelected(new Set());
-        router.get(clients.url(), {}, { preserveScroll: true, replace: true });
+        go({ ...DEFAULTS, q: '', channel: '' });
     };
+
+    const canReset =
+        hasFilters ||
+        query !== '' ||
+        filters.urut !== DEFAULTS.urut ||
+        channelPick.length > 0;
+
+    const statusFilter = (status: Status, label: string) => (
+        <CountChip
+            label={label}
+            count={statusCounts[status]}
+            active={filters.status === status}
+            onClick={() => go({ status })}
+        />
+    );
 
     return (
         <>
             <Head title="Client" />
 
-            <div className="animate-settle flex flex-1 flex-col gap-6 p-4 sm:p-6">
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div>
-                        <h1 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-[1.5625rem]">
-                            Client
-                        </h1>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
-                            <span>
-                                <span
-                                    className="font-bold text-foreground"
-                                    data-numeric
-                                >
-                                    {summary.activeCount}
-                                </span>{' '}
-                                client {hasFilters ? 'cocok' : 'aktif'}
-                                {summary.dealCount > 0 ? (
-                                    <>
-                                        {' · '}
-                                        <span data-numeric>
-                                            {summary.dealCount}
-                                        </span>{' '}
-                                        sudah deal
-                                    </>
-                                ) : null}
-                            </span>
-                            {summary.expired > 0 ? (
-                                <span className="font-semibold text-destructive">
-                                    ·{' '}
-                                    <span data-numeric>{summary.expired}</span>{' '}
-                                    kontrak sudah habis
-                                </span>
-                            ) : null}
+            <div className="animate-settle @container flex min-w-0 flex-1 flex-col gap-4 p-4 sm:gap-5 sm:p-6">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 @min-[47rem]:flex">
+                    <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                            <h1 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-[1.5625rem]">
+                                Client
+                            </h1>
                             <span
                                 className="rounded-full bg-neutral-soft px-2 py-0.5 text-[0.6875rem] font-bold tracking-[0.06em] text-secondary-foreground uppercase"
-                                title="Isi awalnya data contoh hasil seeding. Tambah, ubah, dan hapus sudah tersimpan sungguhan."
+                                title="Data awal berasal dari contoh. Perubahan dan client baru tetap tersimpan."
                             >
                                 Data contoh
                             </span>
+                        </div>
+                        <p
+                            className="mt-0.5 text-xs text-muted-foreground sm:text-[0.8438rem]"
+                            data-numeric
+                        >
+                            {period.key === 'semua'
+                                ? `Semua waktu · ${summary.newThisMonth} baru bulan ini`
+                                : `Menjadi client ${periodDates}`}
                         </p>
                     </div>
-
-                    {/* The window sits up here, not in the toolbar: it scopes
-                        the figures below as well as the list. */}
-                    <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
-                        {can('leads') && deletedClients.length > 0 && (
-                            <DeletedClients clients={deletedClients} />
-                        )}
+                    <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-3">
                         <PeriodFilter
                             period={period}
                             options={PERIODS}
                             heading="Menjadi client"
                             months
-                            className="h-10 flex-1 sm:flex-none"
-                            onChange={(next) =>
-                                go({
-                                    periode: next.periode,
-                                    dari: next.dari ?? null,
-                                    sampai: next.sampai ?? null,
-                                })
-                            }
+                            className="min-w-0 flex-1 justify-between @min-[47rem]:max-w-64 @min-[47rem]:flex-none"
+                            onChange={(next) => go(next)}
                         />
-
-                        {can('leads') && (
-                            <Button size="lg" className="shadow-teal" asChild>
-                                <Link href={addClient}>
-                                    <Plus strokeWidth={2} aria-hidden />
-                                    Tambah Client
-                                </Link>
-                            </Button>
+                        {can('leads') && deletedClients.length > 0 && (
+                            <DeletedClients clients={deletedClients} />
                         )}
                     </div>
+                    {can('leads') && (
+                        <Button
+                            size="lg"
+                            className="col-start-2 row-start-1 justify-self-end shadow-teal"
+                            asChild
+                        >
+                            <Link href={addClient}>
+                                <Plus strokeWidth={2} aria-hidden />
+                                Tambah Client
+                            </Link>
+                        </Button>
+                    )}
                 </div>
+
+                {failed && (
+                    <p role="alert" className="text-sm text-destructive">
+                        Koneksi terputus. Data sebelumnya masih ditampilkan.
+                        Coba pilih filter lagi.
+                    </p>
+                )}
 
                 <ClientLedger
                     summary={summary}
+                    loading={loading}
                     endingSoonDays={endingSoonDays}
                     onContracts={() => go({ urut: 'kontrak' })}
                 />
 
-                {/* Container-less: every control carries its own edge. On a
-                    phone the search takes the first row and the rest pair up. */}
-                <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
-                    <label className="col-span-2 flex min-w-0 items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2.5 text-muted-foreground shadow-lift transition-[box-shadow,border-color] focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-ring/40 sm:col-span-1 sm:max-w-xs sm:flex-1">
+                <div
+                    className="flex min-w-0 items-start gap-2"
+                    role="group"
+                    aria-label="Filter cepat client"
+                >
+                    <div
+                        ref={quickFilters}
+                        onScroll={({ currentTarget }) =>
+                            setAtEnd(
+                                currentTarget.scrollLeft +
+                                    currentTarget.clientWidth >=
+                                    currentTarget.scrollWidth - 1,
+                            )
+                        }
+                        className="relative -mx-1 min-w-0 flex-1 overflow-x-auto px-1 pb-1 motion-safe:scroll-smooth"
+                    >
+                        <div className="flex min-w-max gap-2">
+                            {statusFilter('semua', 'Semua')}
+                            {statusFilter('deal', 'Deal')}
+                            {statusFilter('client', 'Client aktif')}
+                            <span
+                                aria-hidden
+                                className="mx-1 w-px shrink-0 self-stretch bg-border"
+                            />
+                            {statusFilter(
+                                'segera',
+                                `Habis ≤ ${endingSoonDays} hari`,
+                            )}
+                            {statusFilter('habis', 'Kontrak habis')}
+                            {statusFilter('on-spot', 'On spot')}
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        className="grid size-11 shrink-0 place-items-center rounded-md text-primary-deep hover:bg-primary-soft @min-[50rem]:hidden"
+                        aria-label={
+                            atEnd
+                                ? 'Kembali ke filter tahap'
+                                : 'Lihat filter kontrak'
+                        }
+                        onClick={() => {
+                            const strip = quickFilters.current;
+
+                            if (strip) {
+                                strip.scrollLeft = atEnd
+                                    ? 0
+                                    : strip.scrollLeft +
+                                      strip.clientWidth * 0.8;
+                            }
+                        }}
+                    >
+                        <ChevronRight
+                            aria-hidden
+                            className={cn('size-4', atEnd && 'rotate-180')}
+                        />
+                    </button>
+                </div>
+
+                <div className="relative grid grid-cols-2 gap-2.5 @min-[47rem]:flex @min-[47rem]:flex-wrap @min-[47rem]:items-center @min-[58rem]:flex-nowrap">
+                    <label
+                        className={cn(
+                            'col-span-2 flex min-w-0 items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2.5 text-muted-foreground shadow-lift transition-[box-shadow,border-color] focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-ring/40 @min-[47rem]:w-full @min-[58rem]:flex-1',
+                            canReset && 'mr-11 @min-[47rem]:mr-0',
+                        )}
+                    >
                         <Search
                             className="size-4 shrink-0"
                             strokeWidth={1.75}
@@ -320,7 +458,8 @@ export default function Clients({
                             type="search"
                             value={query}
                             onChange={(event) => search(event.target.value)}
-                            placeholder="Cari nama, PIC, layanan, PJ…"
+                            placeholder="Cari client…"
+                            title="Cari nama, PIC, layanan, PJ, asal, atau kota"
                             className="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-[0.8438rem]"
                         />
                     </label>
@@ -328,6 +467,11 @@ export default function Clients({
                     {/* The channel list doubles as the read of where clients
                         come from: its counts stay whole whichever are picked. */}
                     <MultiFilterSelect
+                        className={cn(
+                            filterStyle,
+                            'h-[2.625rem]',
+                            channelPick.length > 0 && activeFilter,
+                        )}
                         label="Channel"
                         allLabel="Semua channel"
                         noun="channel"
@@ -349,6 +493,11 @@ export default function Clients({
                     />
 
                     <FilterSelect
+                        className={cn(
+                            filterStyle,
+                            '@min-[47rem]:max-w-48',
+                            filters.layanan !== 'semua' && activeFilter,
+                        )}
                         label="Layanan"
                         value={filters.layanan}
                         onChange={(value) => go({ layanan: value })}
@@ -362,11 +511,28 @@ export default function Clients({
                     />
 
                     <FilterSelect
+                        className={cn(
+                            filterStyle,
+                            '@min-[47rem]:max-w-40',
+                            filters.pj !== 'semua' && activeFilter,
+                        )}
                         label="Penanggung jawab"
                         value={filters.pj}
                         onChange={(value) => go({ pj: value })}
                         options={[
                             { value: 'semua', label: 'Semua PJ' },
+                            ...(filters.pj !== 'semua' &&
+                            !owners.some((owner) => owner.key === filters.pj)
+                                ? [
+                                      {
+                                          value: filters.pj,
+                                          label:
+                                              filters.pj === 'tanpa'
+                                                  ? 'Belum ditentukan'
+                                                  : filters.pj,
+                                      },
+                                  ]
+                                : []),
                             ...owners.map((owner) => ({
                                 value: owner.key,
                                 label: owner.label,
@@ -375,6 +541,7 @@ export default function Clients({
                     />
 
                     <FilterSelect
+                        className={cn(filterStyle, '@min-[47rem]:max-w-56')}
                         label="Urutkan"
                         value={filters.urut}
                         onChange={(value) => go({ urut: value })}
@@ -384,89 +551,80 @@ export default function Clients({
                         }))}
                     />
 
-                    {hasFilters ? (
+                    {canReset && (
                         <button
                             type="button"
                             onClick={reset}
-                            className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-2.5 text-[0.8438rem] font-bold text-muted-foreground underline decoration-transparent underline-offset-4 transition-colors hover:text-destructive hover:decoration-current sm:justify-start"
+                            title="Atur ulang filter"
+                            className="absolute top-0 right-0 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-neutral-soft hover:text-primary-deep @min-[47rem]:static"
                         >
-                            <X
-                                className="size-3.5"
-                                strokeWidth={2.5}
+                            <RotateCcw
+                                className="size-4"
+                                strokeWidth={2}
                                 aria-hidden
                             />
-                            Bersihkan
+                            <span className="sr-only">Atur ulang filter</span>
                         </button>
-                    ) : null}
+                    )}
                 </div>
 
-                <p className="-mt-2 text-xs text-muted-foreground">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-destructive">
-                        <span
-                            className="size-1.5 rounded-full bg-destructive"
-                            aria-hidden
-                        />
-                        Tanda merah
-                    </span>{' '}
-                    = kontraknya sudah lewat tanggal berakhir. Client tanpa
-                    durasi kontrak tercatat sebagai on spot.
-                </p>
+                <div aria-busy={loading} className="min-w-0">
+                    {total === 0 ? (
+                        <section className="min-w-0 rounded-xl border border-border bg-card shadow-lift">
+                            <NoClients />
+                        </section>
+                    ) : rows.total === 0 ? (
+                        <section className="min-w-0 rounded-xl border border-border bg-card shadow-lift">
+                            <EmptyResult onReset={reset} />
+                        </section>
+                    ) : (
+                        <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-lift">
+                            <div className="min-w-0 px-3.5 sm:px-4">
+                                <ClientsTable
+                                    rows={rows.data}
+                                    sort={filters.urut}
+                                    onSort={(urut) => go({ urut })}
+                                    endingSoonDays={endingSoonDays}
+                                    selected={selected}
+                                    onToggle={toggle}
+                                    onToggleAll={toggleAll}
+                                />
+                            </div>
 
-                {total === 0 ? (
-                    <section className="min-w-0 rounded-xl border border-border bg-card shadow-lift">
-                        <NoClients />
-                    </section>
-                ) : rows.total === 0 ? (
-                    <section className="min-w-0 rounded-xl border border-border bg-card shadow-lift">
-                        <EmptyResult onReset={reset} />
-                    </section>
-                ) : (
-                    <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-lift">
-                        <div className="min-w-0 px-3.5 sm:px-4">
-                            <ClientsTable
-                                rows={rows.data}
-                                sort={filters.urut}
-                                onSort={(urut) => go({ urut })}
-                                endingSoonDays={endingSoonDays}
-                                selected={selected}
-                                onToggle={toggle}
-                                onToggleAll={toggleAll}
-                            />
-                        </div>
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3.5 py-2 text-xs sm:px-4">
+                                <p className="text-muted-foreground">
+                                    Menampilkan{' '}
+                                    <span
+                                        className="font-bold text-foreground"
+                                        data-numeric
+                                    >
+                                        {rows.from}–{rows.to}
+                                    </span>{' '}
+                                    dari{' '}
+                                    <span
+                                        className="font-bold text-foreground"
+                                        data-numeric
+                                    >
+                                        {rows.total}
+                                    </span>{' '}
+                                    client · nilai{' '}
+                                    <span
+                                        className="font-bold text-foreground"
+                                        data-numeric
+                                    >
+                                        {rupiah.format(summary.value)}
+                                    </span>
+                                </p>
 
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-3.5 text-xs sm:p-4">
-                            <p className="text-muted-foreground">
-                                Menampilkan{' '}
-                                <span
-                                    className="font-bold text-foreground"
-                                    data-numeric
-                                >
-                                    {rows.from}–{rows.to}
-                                </span>{' '}
-                                dari{' '}
-                                <span
-                                    className="font-bold text-foreground"
-                                    data-numeric
-                                >
-                                    {rows.total}
-                                </span>{' '}
-                                client · nilai{' '}
-                                <span
-                                    className="font-bold text-foreground"
-                                    data-numeric
-                                >
-                                    {rupiah.format(summary.value)}
-                                </span>
-                            </p>
-
-                            <ListPager
-                                current={rows.current}
-                                last={rows.last}
-                                onPage={(page) => go({ page })}
-                            />
-                        </div>
-                    </section>
-                )}
+                                <ListPager
+                                    current={rows.current}
+                                    last={rows.last}
+                                    onPage={(page) => go({ page })}
+                                />
+                            </div>
+                        </section>
+                    )}
+                </div>
 
                 {/* Below the list, held to the bottom of the screen while the
                     list scrolls under it: placed above, it would push the rows
@@ -540,7 +698,7 @@ export default function Clients({
 
                 {/* The evaluation lens, after the day's work: which content
                     ended in a client, and who is holding them. */}
-                <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
+                <div className="grid min-w-0 gap-4 @min-[57rem]:grid-cols-[1.5fr_1fr]">
                     <Panel
                         title="Konten yang menghasilkan client"
                         meta={hasFilters ? 'sesuai filter' : '5 teratas'}
@@ -579,7 +737,7 @@ function NoClients() {
     const can = usePermissions();
 
     return (
-        <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
+        <div className="flex flex-col items-center gap-2 px-4 py-9 text-center sm:py-12">
             <span className="grid size-11 place-items-center rounded-lg bg-primary-soft text-primary-deep">
                 <Briefcase className="size-5" strokeWidth={1.75} aria-hidden />
             </span>
@@ -603,7 +761,7 @@ function NoClients() {
 
 function EmptyResult({ onReset }: { onReset: () => void }) {
     return (
-        <div className="flex flex-col items-center gap-3 py-14 text-center">
+        <div className="flex flex-col items-center gap-2 px-4 py-9 text-center sm:py-12">
             <span className="grid size-11 place-items-center rounded-lg bg-primary-soft text-primary-deep">
                 <Search className="size-5" strokeWidth={1.75} aria-hidden />
             </span>
@@ -617,7 +775,7 @@ function EmptyResult({ onReset }: { onReset: () => void }) {
                 onClick={onReset}
                 className="mt-1 rounded-md bg-primary-soft px-3 py-2 text-[0.8438rem] font-bold text-primary-deep transition-colors hover:bg-accent"
             >
-                Bersihkan filter
+                Atur ulang filter
             </button>
         </div>
     );

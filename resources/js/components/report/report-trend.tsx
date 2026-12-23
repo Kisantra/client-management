@@ -25,7 +25,12 @@ export type Figure = {
     series: (number | null)[];
     cohorts?: Cohort[];
 };
-type Bucket = { from: string; to: string; conversion: number | null } & Cohort &
+type Bucket = {
+    from: string;
+    to: string;
+    conversion: number | null;
+    dueToday?: number;
+} & Cohort &
     Record<Exclude<Metric, 'conversion'>, number>;
 export type Trend = { step: number; current: Bucket[]; previous: Bucket[] };
 

@@ -33,6 +33,31 @@ Pada grafik tren, batang hijau kebiruan menunjukkan periode aktif dan garis putu
 
 Jika kedua periode kosong, pertahankan ringkasan dan tawarkan pilihan untuk melihat periode sebelumnya, membuka Leads, atau memeriksa kalender sesuai tab aktif.
 
+## Insight
+
+Setelah periode dimulai, baris **Insight** muncul di bawah kartu metrik jika ada perubahan, proyeksi, atau hambatan perjalanan lead. Pilih **Lihat detail** untuk membuka rinciannya di tempat.
+
+- **Perubahan periode** membandingkan metrik yang memiliki nilai di kedua periode. Hanya angka yang berubah yang tampil, dengan urutan penurunan kinerja, perbaikan, lalu perubahan beban kerja. Selisih konversi memakai poin persentase. Metrik lain memakai persentase jika nilai sebelumnya minimal lima dan satuan asli jika kurang dari lima. Pilih baris untuk membuka rincian periode aktif.
+- **Proyeksi akhir bulan** berlaku untuk metrik dengan target jika rentang dimulai tanggal 1 bulan berjalan dan berakhir pada bulan yang sama. Data dihitung hingga akhir rentang atau hari ini menurut WITA, mana yang lebih awal. Angka proyeksi tersedia mulai hari ketiga dan hilang saat data mencakup sebulan penuh.
+- Untuk jumlah dan nilai rupiah, kalikan rata-rata harian termasuk hari tanpa aktivitas dengan jumlah hari dalam bulan, lalu bulatkan. Konversi dan ketepatan jadwal diasumsikan tetap pada persentase kumulatif terakhir. Tanpa penyebut, tampilkan tanda pisah. **Capaian** menunjukkan proyeksi sebagai persentase dari target. Pilih baris proyeksi untuk melihat grafik **Target vs aktual**.
+- Di tab Leads, **Mandek terbanyak** dan **Tidak lanjut terbanyak** tetap muncul meski tidak ada perubahan atau proyeksi. Pilih tahap untuk membuka daftar lead terkait.
+
+## Rekomendasi (fase 2.3.4)
+
+Di panel **Insight**, **Rekomendasi** menampilkan hingga tiga tindakan sesuai tab dan periode aktif. Tindakan paling mendesak beserta alasannya langsung terlihat. Lead mandek dan konten terlambat mendapat prioritas. Pilih **1 lainnya** atau **2 lainnya** untuk melihat saran lain. Jika tidak ada saran, bagian ini tidak muncul.
+
+Pilih baris untuk membuka daftar lead atau konten dengan filter yang sesuai, misalnya lead yang belum terkonversi dari channel tertentu. Rincian mengikuti rentang aktif kecuali jika saran menyebut hari ini atau periode lalu. Baris berikon grafik membuka **Target vs aktual** untuk metrik terkait.
+
+## Perjalanan lead (fase 2.3.3)
+
+Laporan mengikuti lead yang masuk pada periode pilihan hingga hari ini, termasuk perkembangan setelah periode berakhir.
+
+- **Alur** menghitung setiap lead sekali di tiap tahap sampai tahap tertinggi yang pernah dicapai, meski kemudian mundur. Batang menunjukkan persentase dari seluruh lead masuk.
+- **Lanjut** menunjukkan persentase lead yang mencapai tahap berikutnya dari semua yang mencapai tahap pada baris itu. **Belum lanjut** menghitung sisanya, termasuk lead aktif dan yang berhenti. Tanpa penyebut atau tahap berikutnya, kedua kolom menampilkan tanda pisah.
+- **Hambatan** mengelompokkan lead menurut tahap saat ini. **Mandek** mencakup lead **Aktif** yang sudah melewati batas hari di samping nama tahap. Client aktif tidak memiliki batas ini. **Tidak lanjut** hanya menghitung lead yang sudah ditutup.
+- Jika beberapa tahap memiliki jumlah tertinggi yang sama dan lebih dari nol, sorot semuanya untuk masing-masing kategori **Belum lanjut**, **Mandek**, dan **Tidak lanjut**.
+- Pilih tahap atau angka berpanah untuk melihat lead terkait. Persentase **Lanjut** membuka daftar yang mencapai tahap berikutnya. Tiap baris membuka lead asli di tab baru. Jika diizinkan, **Ekspor CSV** mengunduh seluruh daftar sesuai kelompok dan filter aktif.
+
 ## Target bulanan
 
 - Di atas kartu, **Target bulanan** membuka pengaturan tim untuk satu bulan kalender. Admin, Direktur, dan Manager dengan izin Kelola Laporan bisa menyimpan atau mengosongkan setiap target. Panah bulan di pengaturan tidak mengubah tanggal laporan. Simpan atau urungkan perubahan sebelum berpindah bulan.

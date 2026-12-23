@@ -229,29 +229,47 @@ class Report
     /**
      * Where the period's leads came from, and what they were worth.
      *
-     * @return array<int, array{key: string, label: string, leads: int, value: int, clients: int}>
+     * @return list<array{key: string, label: string, leads: int, value: int, clients: int, conversion: float|null, previousLeads: int, previousConversion: float|null}>
      */
     public function leadSources(): array
     {
-        return $this->leadsQuery($this)
-            ->get(['channel', 'value', 'stage', 'status'])
-            ->groupBy(fn (Lead $lead) => (string) $lead->channel)
-            ->map(fn (Collection $group, string $channel) => [
+        $previous = $this->previous()->sourceTotals();
+        $sources = [];
+        foreach ($this->sourceTotals() as $channel => $current) {
+            $before = $previous[$channel] ?? null;
+            $sources[] = [
                 'key' => $channel,
                 'label' => Pipeline::channels()[$channel] ?? ContentPlan::channelLabel($channel),
-                'leads' => $group->count(),
-                'value' => (int) $group->sum(fn (Lead $lead) => $lead->value),
-                /* Of the leads that came in during the period, how many are
-                   client today. Not "converted within the period": a lead from
-                   the first week can close in the third, and pretending
-                   otherwise would undercount the month's own work. */
-                'clients' => $group
-                    ->filter(fn (Lead $lead) => $lead->stage === 'client' && $lead->status === Lead::ACTIVE)
-                    ->count(),
-            ])
-            ->sortByDesc('leads')
-            ->values()
-            ->all();
+                ...$current,
+                'previousLeads' => $before['leads'] ?? 0,
+                'previousConversion' => $before['conversion'] ?? null,
+            ];
+        }
+
+        return $sources;
+    }
+
+    /** @return array<string, array{leads: int, value: int, clients: int, conversion: float|null}> */
+    private function sourceTotals(): array
+    {
+        // The source chart shows today's active clients. Recommendations use
+        // the same single signing per arrival as the period's conversion card.
+        $rows = ReportMetrics::withFirstSigning($this)
+            ->whereBetween('leads.entered_at', [$this->start, $this->end])
+            ->selectRaw('channel, count(*) as arrivals, sum(value) as estimate, count(first_visit) as converted')
+            ->selectRaw('sum(case when stage = ? and status = ? then 1 else 0 end) as clients', [Lead::GRADUATED, Lead::ACTIVE])
+            ->groupBy('channel')->orderByDesc('arrivals')->orderBy('channel')->toBase()->get();
+        $totals = [];
+        foreach ($rows as $row) {
+            $totals[(string) $row->channel] = [
+                'leads' => (int) $row->arrivals,
+                'value' => (int) $row->estimate,
+                'clients' => (int) $row->clients,
+                'conversion' => ReportMetrics::conversionRate((int) $row->converted, (int) $row->arrivals),
+            ];
+        }
+
+        return $totals;
     }
 
     /**

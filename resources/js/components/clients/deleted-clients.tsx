@@ -38,8 +38,15 @@ export function DeletedClients({ clients }: { clients: DeletedClient[] }) {
     return (
         <Dialog onOpenChange={() => setQuery('')}>
             <DialogTrigger asChild>
-                <Button variant="outline" size="lg">
-                    <Trash2 aria-hidden /> Terhapus ({clients.length})
+                <Button
+                    variant="outline"
+                    size="lg"
+                    className="shrink-0 bg-card"
+                >
+                    <Trash2 aria-hidden />
+                    <span className="sr-only @min-[20rem]:not-sr-only">
+                        Terhapus ({clients.length})
+                    </span>
                 </Button>
             </DialogTrigger>
             <DialogContent className="flex max-h-[85dvh] flex-col gap-4 bg-card sm:max-w-lg">

@@ -88,6 +88,11 @@ final class ReportDetails
                 'Layanan' => $row['service'], 'Estimasi (Rp)' => $row['value'],
                 'Deal / Client Aktif dalam periode' => $row['signed'] ?? '',
                 'Durasi (hari)' => $row['days'] ?? '',
+                ...(isset($this->filters['jalur']) ? [
+                    'Tahap kini' => $row['stage'],
+                    'Hari di tahap' => $row['stageDays'],
+                    'Alasan tidak lanjut' => $row['reason'] ?? '',
+                ] : []),
             ];
         }
     }
@@ -146,16 +151,33 @@ final class ReportDetails
         }
 
         $date = $metric === 'signed' ? 'first_visit' : 'leads.entered_at';
+        $path = $this->filters['jalur'] ?? null;
         $leads = ReportMetrics::withFirstSigning($this->period)
             ->select(['leads.id', 'entity', 'company', 'owner', 'channel', 'service', 'service_choices', 'value',
                 'leads.entered_at', 'stage', 'status', 'first_visit'])
             ->whereBetween($date, $range)
             ->orderByDesc($date)->orderByDesc('leads.id');
-        if (isset($this->filters['tahap'])) {
+        if ($path !== null) {
+            $leads->addSelect(['stage_changed_at', 'closed_at', 'closed_reason']);
+        }
+        if (in_array($path, ['aktif', 'mandek', 'berhenti'], true)) {
+            $leads->where('stage', $this->filters['tahap']);
+            match ($path) {
+                'mandek' => $leads->stalled()->where('stage', '!=', Lead::GRADUATED),
+                'berhenti' => $leads->closed(),
+                default => $leads->active(),
+            };
+        } elseif (isset($this->filters['tahap'])) {
             // The funnel follows how far a lead has ever progressed, including later moves.
             $stages = array_slice(Pipeline::keys(), Pipeline::index($this->filters['tahap']));
             $leads->where(fn (Builder $q) => $q->whereIn('stage', $stages)
                 ->orWhereHas('stageEvents', fn (Builder $events) => $events->whereIn('stage', $stages)));
+            if ($path === 'belum') {
+                // The gap to the next step includes both open and closed leads.
+                $later = array_slice($stages, 1);
+                $leads->whereNotIn('stage', $later)
+                    ->whereDoesntHave('stageEvents', fn (Builder $events) => $events->whereIn('stage', $later));
+            }
         }
         if (isset($this->filters['berhenti'])) {
             $leads->closed();
@@ -179,6 +201,11 @@ final class ReportDetails
                 'date' => $lead->entered_at->toDateString(), 'signed' => $signed?->toDateString(),
                 'days' => $signed && $signed->gte($lead->entered_at) ? (int) $lead->entered_at->diffInDays($signed) : null,
                 'status' => $lead->isClosed() ? 'Tidak lanjut' : Pipeline::label($lead->stage),
+                ...($path === null ? [] : [
+                    'stage' => Pipeline::label($lead->stage),
+                    'stageDays' => $lead->daysInStage(),
+                    'reason' => $lead->isClosed() ? Pipeline::closeReasonLabel($lead->closed_reason) : null,
+                ]),
                 'service' => $lead->serviceSummary(), 'services' => $services ?: [$lead->service],
                 'value' => (int) $lead->value,
             ];

@@ -9,7 +9,7 @@ import type { Goal, GoalSeries } from '@/components/report/target-progress';
 import { asDate } from '@/data/leads';
 import { cn } from '@/lib/utils';
 
-const names: Record<Goal, string> = {
+export const goalNames: Record<Goal, string> = {
     leads: 'Lead masuk',
     signed: 'Deal & Client Aktif',
     conversion: 'Conversion Rate',
@@ -188,13 +188,15 @@ export function GoalChart({
 
     return (
         <section
+            id="goal-chart"
+            tabIndex={-1}
             aria-label="Target vs aktual"
-            className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-4 shadow-lift sm:p-5"
+            className="flex min-w-0 scroll-mt-4 flex-col rounded-xl border border-border bg-card p-4 shadow-lift focus-visible:outline-2 focus-visible:outline-primary sm:p-5"
             data-numeric
         >
             <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <h2 className="relative inline-flex items-center gap-1 rounded-sm text-base font-extrabold tracking-[-0.02em] outline-offset-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary">
-                    {names[goal]}
+                    {goalNames[goal]}
                     {options.length > 1 && (
                         <>
                             <ChevronDown
@@ -209,7 +211,7 @@ export function GoalChart({
                             >
                                 {options.map((option) => (
                                     <option key={option} value={option}>
-                                        {names[option]}
+                                        {goalNames[option]}
                                     </option>
                                 ))}
                             </select>
@@ -332,7 +334,7 @@ export function GoalChart({
                     min={1}
                     max={days}
                     value={at + 1}
-                    aria-label={'Target vs aktual ' + names[goal]}
+                    aria-label={'Target vs aktual ' + goalNames[goal]}
                     aria-valuetext={
                         when +
                         ', aktual ' +

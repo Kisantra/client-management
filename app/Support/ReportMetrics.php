@@ -114,7 +114,7 @@ final class ReportMetrics
         /** @var array<string, int> $empty */
         $empty = array_fill_keys(array_keys($content ? self::CONTENT : self::LEADS), 0);
         if ($content) {
-            $empty['onTime'] = $empty['assessed'] = 0;
+            $empty['onTime'] = $empty['assessed'] = $empty['dueToday'] = 0;
         } else {
             $empty['converted'] = 0;
         }
@@ -148,6 +148,9 @@ final class ReportMetrics
                     $rows[$at]['assessed'] += (int) $slot->dated;
                 } elseif ($state === 'late') {
                     $rows[$at]['assessed'] += (int) $slot->total;
+                } elseif (str_starts_with($slot->scheduled_for, $today)) {
+                    // A weekly bucket may also contain tomorrow's unpublished work.
+                    $rows[$at]['dueToday'] += (int) $slot->total;
                 }
             }
 

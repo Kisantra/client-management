@@ -550,6 +550,84 @@ it('has no conversion rate for a period without incoming leads even when a past 
         );
 });
 
+it('compares conversions by arrival channel independently of current client status and matches the action list', function () {
+    $before = arrived(['entered_at' => '2026-08-26']);
+    $before->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-08-28']);
+    $older = arrived(['entered_at' => '2026-08-25']);
+    $older->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-02']);
+    $won = arrived();
+    $won->stageEvents()->createMany([
+        ['stage' => 'deal', 'entered_at' => '2026-09-06'],
+        ['stage' => 'client', 'entered_at' => '2026-09-07'],
+    ]);
+    $later = arrived(['stage' => 'client']);
+    $later->stageEvents()->create(['stage' => 'client', 'entered_at' => '2026-09-10']);
+    arrived();
+    arrived(['channel' => 'web']);
+    arrived()->delete();
+
+    $this->get(route('report'))->assertInertia(fn ($page) => $page
+        ->where('sources.0.key', 'instagram')
+        ->where('sources.0.leads', 3)->where('sources.0.clients', 1)
+        ->where('sources.0.value', 30_000_000)->where('sources.0.conversion', 33.33)
+        ->where('sources.0.previousLeads', 2)->where('sources.0.previousConversion', 50)
+        ->where('sources.1.key', 'web')->where('sources.1.previousLeads', 0)
+        ->where('sources.1.previousConversion', null));
+    $this->getJson(route('report.details', ['metrik' => 'conversion', 'hasil' => 'belum', 'channel' => 'instagram']))
+        ->assertOk()->assertJsonPath('count', 3)->assertJsonPath('total', 2)
+        ->assertJsonPath('conversion', 33.33);
+});
+
+it('separates the furthest stage reached from current stalls and closed leads in one arrival cohort', function () {
+    $dates = ['entered_at' => '2026-09-01', 'stage_changed_at' => '2026-09-01'];
+    $back = arrived(['stage' => 'kontak', 'owner' => 'Ana', 'company' => 'Kembali'] + $dates);
+    $back->stageEvents()->createMany([
+        ['stage' => 'proposal', 'entered_at' => '2026-09-06'],
+        ['stage' => 'proposal', 'entered_at' => '2026-09-07'],
+        ['stage' => 'kontak', 'entered_at' => '2026-09-08'],
+    ]);
+    arrived(['stage' => 'kontak', 'stage_changed_at' => '2026-09-02'] + $dates); // Exactly seven days.
+    $closed = arrived(['stage' => 'kontak', 'company' => 'Selesai', 'owner' => 'Dian'] + $dates);
+    $closed->closeWithReason('ditolak', 'Private note', null);
+    arrived(['stage' => 'client'] + $dates);
+    arrived(['stage' => 'kontak', 'entered_at' => '2026-08-30'] + $dates);
+    $range = ['dari' => '2026-09-01', 'sampai' => '2026-09-05'];
+    $this->get(route('report', $range))->assertInertia(fn ($page) => $page
+        ->where('funnel.0.count', 4)->where('funnel.1.count', 4)
+        ->where('funnel.1.active', 2)->where('funnel.1.stalled', 1)
+        ->where('funnel.1.closed', 1)->where('funnel.1.threshold', 7)
+        ->where('funnel.2.count', 2)->where('funnel.2.dropped', 2)
+        ->where('funnel.3.count', 2)->where('funnel.3.active', 0)
+        ->where('funnel.4.count', 1)->where('funnel.5.count', 1)
+        ->where('funnel.5.threshold', null)->where('funnel.5.stalled', 0));
+
+    $scope = $range + ['metrik' => 'leads', 'tahap' => 'kontak'];
+    foreach (['belum' => 2, 'aktif' => 2, 'mandek' => 1, 'berhenti' => 1] as $path => $count) {
+        $this->getJson(route('report.details', $scope + ['jalur' => $path]))
+            ->assertOk()->assertJsonPath('total', $count);
+    }
+    $this->getJson(route('report.details', ['tahap' => 'proposal', 'jalur' => 'belum'] + $scope))
+        ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('rows.0.id', $back->id)
+        ->assertJsonPath('rows.0.stage', 'Kontak');
+    $this->getJson(route('report.details', $scope + ['jalur' => 'mandek', 'pj' => 'Ana']))
+        ->assertOk()->assertJsonPath('rows.0.stageDays', 8);
+    $this->getJson(route('report.details', $scope + ['jalur' => 'berhenti']))
+        ->assertOk()->assertJsonPath('rows.0.reason', 'Ditolak')->assertJsonMissingPath('rows.0.closed_note');
+    $csv = $this->get(route('report.export', $scope + ['part' => 'lead', 'jalur' => 'berhenti', 'pj' => 'Dian']))
+        ->assertOk()->streamedContent();
+    expect($csv)->toContain('Selesai', 'Ditolak')->not->toContain('Kembali', 'Private note');
+});
+
+it('keeps invalid stage paths out of the report detail and export queries', function () {
+    $query = ['metrik' => 'leads', 'jalur' => 'belum'];
+    foreach ([[], ['tahap' => 'client'], ['tahap' => 'other'], ['tahap' => 'deal', 'aktif' => 1],
+        ['tahap' => 'deal', 'jalur' => 'lain'], ['tahap' => 'lead', 'metrik' => 'signed'],
+        ['tahap' => 'lead', 'jenis' => 'konten', 'metrik' => 'published']] as $bad) {
+        $this->getJson(route('report.details', $bad + $query))->assertUnprocessable();
+    }
+    $this->getJson(route('report.export', $query + ['part' => 'lead']))->assertUnprocessable();
+});
+
 it('drills into the original conversion cohort even when only one arrival day is selected', function () {
     $won = arrived(['company' => 'Andalan', 'owner' => 'Sri', 'entered_at' => '2026-09-01']);
     $won->stageEvents()->createMany([
@@ -627,6 +705,19 @@ it('uses scheduled dates for the content chart and counts a multi-channel piece 
             ->has('trend.current', 2)->where('trend.current.0.planned', 2)
             ->where('trend.current.1.upcoming', 1)->where('channels.0.planned', 3)
             ->where('channels.1.planned', 1)->where('owners.0.late', 1));
+});
+
+it('keeps work due today distinct from future and published posts in a weekly bucket', function () {
+    scheduled(['scheduled_for' => '2026-09-09', 'channels' => ['instagram', 'tiktok']]);
+    scheduled(['scheduled_for' => '2026-09-09', 'status' => 'published']);
+    scheduled(['scheduled_for' => '2026-09-10']);
+    $query = ['jenis' => 'konten', 'dari' => '2026-09-01', 'sampai' => '2026-10-12'];
+    $this->get(route('report', $query))
+        ->assertInertia(fn ($page) => $page->where('trend.step', 7)
+            ->where('trend.current.1.upcoming', 2)->where('trend.current.1.dueToday', 1));
+    $this->getJson(route('report.details', $query + [
+        'metrik' => 'upcoming', 'awal' => '2026-09-09', 'akhir' => '2026-09-09',
+    ]))->assertOk()->assertJsonPath('total', 1);
 });
 
 it('bounds wide charts and accepts an inclusive single day', function () {

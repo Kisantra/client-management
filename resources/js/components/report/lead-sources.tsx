@@ -20,6 +20,9 @@ export type LeadSource = {
     leads: number;
     value: number;
     clients: number;
+    conversion: number | null;
+    previousLeads: number;
+    previousConversion: number | null;
 };
 
 type Metric = 'leads' | 'value';

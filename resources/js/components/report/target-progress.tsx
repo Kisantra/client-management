@@ -40,7 +40,7 @@ export function gapLabel(metric: Goal, gap: number) {
 }
 
 // Preserve which side of the target the actual falls on, even near 100%.
-function achievement(ratio: number) {
+export function achievement(ratio: number) {
     if (ratio > 0 && ratio < 0.1) {
         return '<0,1%';
     }

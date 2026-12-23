@@ -43,9 +43,24 @@ final class LeadsReport
     public function breakdown(): array
     {
         $leads = $this->arrived();
+        $byStage = $leads->groupBy('stage');
+        $funnel = $this->funnel($leads);
+        foreach ($funnel as $index => $stage) {
+            // Progress follows the furthest stage ever reached. A present-day
+            // bottleneck belongs to the actual stage, even after a move back.
+            $here = $byStage->get($stage['key'], collect());
+            $closed = $here->filter(fn (Lead $lead) => $lead->isClosed())->count();
+            $terminal = $stage['key'] === Lead::GRADUATED;
+            $funnel[$index] += [
+                'active' => $here->count() - $closed,
+                'closed' => $closed,
+                'stalled' => $terminal ? 0 : $here->filter(fn (Lead $lead) => $lead->isStalled())->count(),
+                'threshold' => $terminal ? null : Pipeline::threshold($stage['key']),
+            ];
+        }
 
         return [
-            'funnel' => $this->funnel($leads),
+            'funnel' => $funnel,
             'people' => $leads->groupBy(fn (Lead $lead) => $lead->owner ?: 'Belum ada PJ')
                 ->map(fn (Collection $group, string $name) => [
                     'name' => $name,

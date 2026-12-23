@@ -51,6 +51,7 @@ export type Detail = {
     akhir?: string;
     geser?: string;
     tahap?: string;
+    jalur?: 'belum' | 'aktif' | 'mandek' | 'berhenti';
     berhenti?: string;
     aktif?: string;
     hasil?: Outcome;
@@ -75,6 +76,7 @@ export function readDetail(url: string, figures: Figure[]): Detail | null {
             'akhir',
             'geser',
             'tahap',
+            'jalur',
             'berhenti',
             'aktif',
             'hasil',
@@ -327,13 +329,21 @@ export function DetailSheet({
     const url = details.url({ query });
     const { data, options, failed, retry } = useDetails(url);
     const csv = exportMethod.url(content ? 'konten' : 'lead', { query });
-    const title = detail.aktif
-        ? 'Client aktif saat ini'
-        : stage
-          ? 'Pernah mencapai ' + stage
-          : detail.berhenti
-            ? 'Tidak lanjut'
-            : figure.label;
+    const title =
+        detail.jalur && stage
+            ? {
+                  belum: 'Tahap terjauh · ',
+                  aktif: 'Aktif di ',
+                  mandek: 'Mandek di ',
+                  berhenti: 'Tidak lanjut di ',
+              }[detail.jalur] + stage
+            : detail.aktif
+              ? 'Client aktif saat ini'
+              : stage
+                ? 'Pernah mencapai ' + stage
+                : detail.berhenti
+                  ? 'Tidak lanjut'
+                  : figure.label;
     const change = (fields: Partial<Detail>) =>
         update({ ...detail, page: undefined, ...fields });
     const reset = () =>
@@ -392,6 +402,12 @@ export function DetailSheet({
                                       ? 'Rincian tidak tersedia'
                                       : 'Memuat rincian…'}
                             </SheetDescription>
+                            {detail.jalur === 'belum' && (
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    Termasuk lead aktif dan tidak lanjut yang
+                                    belum pernah melewati tahap ini.
+                                </p>
+                            )}
                         </div>
                         <SheetClose
                             className={cn(

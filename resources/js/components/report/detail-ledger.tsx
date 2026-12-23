@@ -23,6 +23,9 @@ export type Row = {
     owner: string;
     date: string;
     status: string;
+    stage?: string;
+    stageDays?: number;
+    reason?: string | null;
     service?: string;
     signed?: string | null;
     days?: number | null;
@@ -89,7 +92,11 @@ function Status({ row, metric }: { row: Row; metric: Metric }) {
     const Icon = row.late ? Clock3 : done ? CircleCheck : CircleDashed;
     let hint;
 
-    if (metric === 'planned') {
+    if (row.stageDays !== undefined) {
+        hint = [row.reason, nf.format(row.stageDays) + ' hari di ' + row.stage]
+            .filter(Boolean)
+            .join(' · ');
+    } else if (metric === 'planned') {
         hint = row.late
             ? 'Terlambat'
             : done

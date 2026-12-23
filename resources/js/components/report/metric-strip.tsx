@@ -5,6 +5,7 @@ import {
     Minus,
 } from 'lucide-react';
 import type { Inspect } from '@/components/report/detail-sheet';
+import { movement } from '@/components/report/insights';
 import { nf, nf1 } from '@/components/report/report-section';
 import type { Figure } from '@/components/report/report-trend';
 import { format, leadCount, linePath } from '@/components/report/report-trend';
@@ -16,18 +17,6 @@ import {
 import type { ReportTargets } from '@/components/report/target-progress';
 import { cn } from '@/lib/utils';
 
-// Scheduling volume and work still waiting for its due date have no inherent target.
-const preferredDirection: Record<Figure['key'], -1 | 0 | 1> = {
-    leads: 1,
-    signed: 1,
-    conversion: 1,
-    value: 1,
-    planned: 0,
-    published: 1,
-    upcoming: 0,
-    late: -1,
-};
-
 function compare(
     key: Figure['key'],
     now: number | null,
@@ -38,13 +27,8 @@ function compare(
     }
 
     const rate = key === 'conversion';
-    const difference = rate
-        ? Math.round((now - before) * 100) / 100
-        : now - before;
-    const result = difference * preferredDirection[key];
+    const { difference, impact: result, percent } = movement(key, now, before);
     const sign = difference > 0 ? '+' : difference < 0 ? '−' : '';
-    const percent =
-        rate || before === 0 ? null : (Math.abs(difference) / before) * 100;
     const points = sign + nf.format(Math.abs(difference)) + ' poin';
     const status =
         difference === 0
