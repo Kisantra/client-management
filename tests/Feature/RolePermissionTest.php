@@ -86,6 +86,8 @@ it('lets readers open modules but blocks direct writes, creation forms and expor
     }
     $this->delete(route('clients.destroy'))->assertForbidden();
     $this->get(route('report.export', 'lead'))->assertForbidden();
+    $this->getJson(route('report.details', ['metrik' => 'leads']))->assertOk();
+    $this->get(route('report.export', ['part' => 'lead', 'metrik' => 'leads']))->assertForbidden();
     $this->actingAs($this->director)->get(route('leads.create'))->assertOk();
 });
 
@@ -100,6 +102,7 @@ it('excludes blocked data from dashboards, activity, sidebars and related module
         $this->get(route($module))->assertForbidden();
     }
     $this->get(route('leads.show', $lead))->assertForbidden();
+    $this->getJson(route('report.details', ['metrik' => 'leads']))->assertForbidden();
     $this->get(route('dashboard'))->assertInertia(fn ($page) => $page
         ->where('counts.leads', 0)->where('counts.team', 0)->where('monthlyLeads', [])->where('followUps', [])
         ->missing('summary.leads')->missing('summary.stalled')->where('agenda.counts.followup.today', 0));

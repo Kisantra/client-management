@@ -1,6 +1,7 @@
 import { ChartColumn } from 'lucide-react';
 import { useState } from 'react';
-import type { PointerEvent } from 'react';
+import type { PointerEvent, ReactNode } from 'react';
+import type { Inspect } from '@/components/report/detail-sheet';
 import { nf } from '@/components/report/report-section';
 import { asDate } from '@/data/leads';
 import { cn } from '@/lib/utils';
@@ -96,7 +97,7 @@ export function linePath(points: ({ x: number; y: number } | null)[]) {
         .trim();
 }
 
-function tickStep(max: number) {
+export function tickStep(max: number) {
     const raw = Math.max(1, max / 4);
     const unit = 10 ** Math.floor(Math.log10(raw));
 
@@ -112,13 +113,17 @@ function dateRange(row: Bucket) {
 }
 
 export function TrendChart({
+    inspect: openDetails,
     figure,
     trend,
     today,
+    switcher,
 }: {
+    inspect: Inspect;
     figure: Figure;
     trend: Trend;
     today: string;
+    switcher?: ReactNode;
 }) {
     const { key, label } = figure;
     const { current, previous, step } = trend;
@@ -152,12 +157,30 @@ export function TrendChart({
     const large = axisMarks(6);
     const visible =
         current.length <= 6 ? new Set(current.map((_, i) => i)) : large;
-    const inspect = (event: PointerEvent<HTMLDivElement>) => {
-        const bounds = event.currentTarget.getBoundingClientRect();
-        const index = Math.floor(
-            ((event.clientX - bounds.left) / bounds.width) * n,
+    const indexAt = (clientX: number, bounds: DOMRect) =>
+        Math.min(
+            n - 1,
+            Math.max(
+                0,
+                Math.floor(((clientX - bounds.left) / bounds.width) * n),
+            ),
         );
-        setFocus(Math.min(n - 1, Math.max(0, index)));
+    const inspect = (event: PointerEvent<HTMLDivElement>) => {
+        setFocus(
+            indexAt(event.clientX, event.currentTarget.getBoundingClientRect()),
+        );
+    };
+    const openDate = (index: number, prior: boolean) => {
+        const row = (prior ? previous : current)[index];
+
+        if (row) {
+            openDetails({
+                metrik: key,
+                awal: row.from,
+                akhir: row.to,
+                geser: prior ? '-1' : '0',
+            });
+        }
     };
     const reading = (row: Bucket) => {
         const value = format(key, row[key], true);
@@ -180,15 +203,33 @@ export function TrendChart({
                 <h2 className="text-base font-extrabold tracking-[-0.02em]">
                     {chartTitles[key]}
                 </h2>
-                <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1.5">
+                {switcher}
+                <div
+                    className={cn(
+                        'flex items-center gap-3 text-xs text-muted-foreground',
+                        switcher && 'basis-full',
+                    )}
+                >
+                    <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={() => openDetails({ metrik: key })}
+                        className="flex items-center gap-1.5 py-1 hover:text-primary-deep hover:underline"
+                    >
                         <span
                             aria-hidden
                             className="size-2.5 rounded-[2px] bg-primary"
                         />
                         Periode ini
-                    </span>
-                    <span className="flex items-center gap-1.5">
+                    </button>
+                    <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={() =>
+                            openDetails({ metrik: key, geser: '-1' })
+                        }
+                        className="flex items-center gap-1.5 py-1 hover:text-primary-deep hover:underline"
+                    >
                         <span
                             aria-hidden
                             className={
@@ -198,7 +239,7 @@ export function TrendChart({
                             }
                         />
                         Sebelumnya
-                    </span>
+                    </button>
                 </div>
             </header>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -222,7 +263,13 @@ export function TrendChart({
                     data-numeric
                 >
                     {[current[0], previous[0]].map((row, i) => (
-                        <div key={row.from}>
+                        <button
+                            type="button"
+                            key={row.from}
+                            aria-haspopup="dialog"
+                            onClick={() => openDate(0, i === 1)}
+                            className="block w-full text-left hover:text-primary-deep"
+                        >
                             <div className="mb-2 flex flex-wrap justify-between gap-2 text-sm">
                                 <span>{dateRange(row)}</span>
                                 <strong className="text-right">
@@ -245,7 +292,7 @@ export function TrendChart({
                                     }}
                                 />
                             </div>
-                        </div>
+                        </button>
                     ))}
                 </div>
             ) : (
@@ -364,7 +411,30 @@ export function TrendChart({
                         aria-valuemax={n}
                         aria-valuenow={(at ?? 0) + 1}
                         aria-valuetext={`${selectedText(current[at ?? 0])}. Sebelumnya ${selectedText(previous[at ?? 0])}`}
-                        className="absolute inset-0 touch-pan-y rounded-sm outline-offset-4 focus-visible:outline-2 focus-visible:outline-primary"
+                        aria-description="Pilih tanggal dengan tombol panah. Enter membuka rincian periode ini, Shift dan Enter membuka pembanding."
+                        className="absolute inset-0 cursor-pointer touch-pan-y rounded-sm outline-offset-4 focus-visible:outline-2 focus-visible:outline-primary"
+                        onClick={(event) => {
+                            const bounds =
+                                event.currentTarget.getBoundingClientRect();
+                            const index = indexAt(event.clientX, bounds);
+                            const prior = previous[index]?.[key];
+                            const marker =
+                                prior != null &&
+                                Math.abs(
+                                    event.clientX -
+                                        bounds.left -
+                                        (bounds.width * x(index)) / 100,
+                                ) < 8 &&
+                                Math.abs(
+                                    bounds.bottom -
+                                        event.clientY -
+                                        (bounds.height * y(prior)) / 100,
+                                ) < 8;
+                            openDate(
+                                index,
+                                event.shiftKey || marker || !current[index],
+                            );
+                        }}
                         onPointerMove={inspect}
                         onPointerDown={inspect}
                         onPointerLeave={(e) => {
@@ -376,6 +446,16 @@ export function TrendChart({
                         onFocus={() => setFocus((v) => v ?? 0)}
                         onBlur={() => setFocus(null)}
                         onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openDate(
+                                    at ?? 0,
+                                    e.shiftKey || !current[at ?? 0],
+                                );
+
+                                return;
+                            }
+
                             if (
                                 ![
                                     'ArrowLeft',

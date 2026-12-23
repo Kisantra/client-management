@@ -1,6 +1,7 @@
 import { Layers } from 'lucide-react';
 import { useState } from 'react';
 import { ChannelIcon } from '@/components/leads/channel-icon';
+import type { Inspect } from '@/components/report/detail-sheet';
 import {
     ReportEmpty,
     ReportSection,
@@ -52,7 +53,9 @@ const initials = (name: string) =>
 export function ContentProduction({
     channels,
     owners,
+    inspect,
 }: {
+    inspect: Inspect;
     channels: (ProductionRow & { key: string; label: string })[];
     owners: (ProductionRow & { name: string })[];
 }) {
@@ -181,6 +184,15 @@ export function ContentProduction({
                                 <li key={`${view}-${line.key}`}>
                                     <button
                                         type="button"
+                                        aria-haspopup="dialog"
+                                        onClick={() =>
+                                            inspect({
+                                                metrik: 'planned',
+                                                [view === 'channel'
+                                                    ? 'channel'
+                                                    : 'pj']: line.key,
+                                            })
+                                        }
                                         onPointerEnter={() =>
                                             setActive(line.key)
                                         }

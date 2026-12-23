@@ -1,3 +1,4 @@
+import type { Inspect } from '@/components/report/detail-sheet';
 import { nf, nf1, ReportSection } from '@/components/report/report-section';
 
 export type Breakdown = {
@@ -5,7 +6,13 @@ export type Breakdown = {
     people: { name: string; leads: number; clients: number; closed: number }[];
 };
 
-export function LeadBreakdown({ funnel, people }: Breakdown) {
+export function LeadBreakdown({
+    funnel,
+    people,
+    inspect,
+}: Breakdown & {
+    inspect: Inspect;
+}) {
     if (!people.length) {
         return null;
     }
@@ -21,26 +28,37 @@ export function LeadBreakdown({ funnel, people }: Breakdown) {
                     data-numeric
                 >
                     {funnel.map((stage) => (
-                        <li
-                            className="grid grid-cols-[6rem_1fr_2rem_3.5rem] items-center gap-2 text-[0.8438rem]"
-                            key={stage.key}
-                        >
-                            <span className="font-semibold">{stage.label}</span>
-                            <span
-                                className="h-3 overflow-hidden rounded-sm bg-neutral-soft"
-                                aria-hidden
+                        <li key={stage.key}>
+                            <button
+                                type="button"
+                                className="grid w-full grid-cols-[6rem_1fr_2rem_3.5rem] items-center gap-2 rounded-md py-1 text-left text-[0.8438rem] hover:bg-neutral-soft focus-visible:outline-primary"
+                                aria-haspopup="dialog"
+                                onClick={() =>
+                                    inspect({
+                                        metrik: 'leads',
+                                        tahap: stage.key,
+                                    })
+                                }
                             >
+                                <span className="font-semibold">
+                                    {stage.label}
+                                </span>
                                 <span
-                                    className="block h-full rounded-sm bg-primary"
-                                    style={{ width: stage.share + '%' }}
-                                />
-                            </span>
-                            <span className="text-right font-bold">
-                                {nf.format(stage.count)}
-                            </span>
-                            <span className="text-right text-xs text-muted-foreground">
-                                {nf1.format(stage.share)}%
-                            </span>
+                                    className="h-3 overflow-hidden rounded-sm bg-neutral-soft"
+                                    aria-hidden
+                                >
+                                    <span
+                                        className="block h-full rounded-sm bg-primary"
+                                        style={{ width: stage.share + '%' }}
+                                    />
+                                </span>
+                                <span className="text-right font-bold">
+                                    {nf.format(stage.count)}
+                                </span>
+                                <span className="text-right text-xs text-muted-foreground">
+                                    {nf1.format(stage.share)}%
+                                </span>
+                            </button>
                         </li>
                     ))}
                 </ol>
@@ -81,11 +99,45 @@ export function LeadBreakdown({ funnel, people }: Breakdown) {
                                 >
                                     {row.name}
                                 </th>
-                                <td className="font-bold">
-                                    {nf.format(row.leads)}
-                                </td>
-                                <td>{nf.format(row.clients)}</td>
-                                <td>{nf.format(row.closed)}</td>
+                                {(
+                                    [
+                                        ['Masuk', row.leads, {}],
+                                        [
+                                            'Pernah jadi client',
+                                            row.clients,
+                                            { tahap: 'client' },
+                                        ],
+                                        [
+                                            'Tidak lanjut',
+                                            row.closed,
+                                            { berhenti: '1' },
+                                        ],
+                                    ] as const
+                                ).map(([title, count, filter]) => (
+                                    <td key={title}>
+                                        <button
+                                            type="button"
+                                            aria-haspopup="dialog"
+                                            aria-label={
+                                                row.name +
+                                                ' · ' +
+                                                title +
+                                                ' · ' +
+                                                nf.format(count)
+                                            }
+                                            onClick={() =>
+                                                inspect({
+                                                    metrik: 'leads',
+                                                    pj: row.name,
+                                                    ...filter,
+                                                })
+                                            }
+                                            className="min-h-9 w-full text-right font-semibold hover:text-primary-deep hover:underline focus-visible:outline-primary"
+                                        >
+                                            {nf.format(count)}
+                                        </button>
+                                    </td>
+                                ))}
                             </tr>
                         ))}
                     </tbody>

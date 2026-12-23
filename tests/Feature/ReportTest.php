@@ -550,6 +550,71 @@ it('has no conversion rate for a period without incoming leads even when a past 
         );
 });
 
+it('drills into the original conversion cohort even when only one arrival day is selected', function () {
+    $won = arrived(['company' => 'Andalan', 'owner' => 'Sri', 'entered_at' => '2026-09-01']);
+    $won->stageEvents()->createMany([
+        ['stage' => 'deal', 'entered_at' => '2026-09-06'],
+        ['stage' => 'client', 'entered_at' => '2026-09-07'],
+    ]);
+    $open = arrived(['company' => 'Maju', 'entered_at' => '2026-09-01', 'channel' => 'web']);
+    $open->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-08']);
+    arrived(['entered_at' => '2026-08-15'])->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-02']);
+    arrived();
+    $scope = ['dari' => '2026-09-01', 'sampai' => '2026-09-07'];
+    $focus = $scope + ['metrik' => 'conversion', 'awal' => '2026-09-01', 'akhir' => '2026-09-01'];
+    $this->getJson(route('report.details', $focus + ['hasil' => 'berhasil']))
+        ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('count', 2)
+        ->assertJsonPath('conversion', 50)->assertJsonPath('converted', 1)
+        ->assertJsonPath('rows.0.id', $won->id)->assertJsonPath('rows.0.days', 5)
+        ->assertJsonPath('rows.0.signed', '2026-09-06')->assertJsonMissingPath('rows.0.pic');
+    $this->getJson(route('report.details', $focus + ['hasil' => 'belum']))
+        ->assertOk()->assertJsonPath('rows.0.id', $open->id)->assertJsonPath('rows.0.signed', null);
+    $this->getJson(route('report.details', $scope + ['metrik' => 'signed']))
+        ->assertOk()->assertJsonPath('total', 2);
+    $this->getJson(route('report.details', $scope + ['metrik' => 'signed', 'awal' => '2026-09-07', 'akhir' => '2026-09-07']))
+        ->assertOk()->assertJsonPath('total', 0);
+    $this->getJson(route('report.details', $scope + ['metrik' => 'leads', 'tahap' => 'client']))
+        ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('rows.0.id', $won->id);
+});
+
+it('filters by service, channel and owner before paging, and exports all matching rows', function () {
+    foreach (range(1, 21) as $i) {
+        arrived(['company' => 'Prima '.$i, 'owner' => 'Sri', 'service_choices' => ['Pajak' => ['PPN', 'Audit']]]);
+    }
+    arrived(['company' => 'Beda layanan', 'owner' => 'Sri']);
+    arrived(['company' => 'Beda PJ', 'owner' => 'Andi', 'service' => 'Audit']);
+    arrived(['company' => 'Beda channel', 'owner' => 'Sri', 'service' => 'Audit', 'channel' => 'web']);
+    $filters = ['metrik' => 'value', 'channel' => 'instagram', 'pj' => 'Sri', 'layanan' => 'Audit', 'page' => 2];
+    $this->getJson(route('report.details', $filters))
+        ->assertOk()->assertJsonPath('total', 21)->assertJsonPath('value', 210000000)
+        ->assertJsonCount(1, 'rows')->assertJsonPath('rows.0.name', 'PT Prima 1');
+    $file = $this->get(route('report.export', ['part' => 'lead'] + $filters))->assertOk()->streamedContent();
+    expect(substr_count($file, 'PT Prima'))->toBe(21)->and($file)->not->toContain('Beda');
+    $this->getJson(route('report.details', ['metrik' => 'leads', 'geser' => -1]))
+        ->assertOk()->assertJsonPath('total', 0);
+});
+
+it('keeps multi-channel content unique, including late, published and upcoming details', function () {
+    scheduled(['title' => 'Terlewat', 'scheduled_for' => '2026-09-08', 'channels' => ['instagram', 'web']]);
+    scheduled(['title' => 'Sudah', 'scheduled_for' => '2026-09-08', 'status' => 'published']);
+    scheduled(['title' => 'Segera', 'scheduled_for' => '2026-09-09']);
+    $query = ['jenis' => 'konten', 'pj' => 'Sari', 'channel' => 'instagram'];
+    foreach (['planned' => 3, 'late' => 1, 'published' => 1, 'upcoming' => 1] as $metric => $total) {
+        $this->getJson(route('report.details', $query + ['metrik' => $metric]))
+            ->assertOk()->assertJsonPath('total', $total);
+    }
+    $file = $this->get(route('report.export', ['part' => 'konten', 'metrik' => 'late'] + $query))
+        ->assertOk()->streamedContent();
+    expect($file)->toContain('Terlewat')->not->toContain('Sudah', 'Segera');
+});
+
+it('rejects mismatched metrics, invalid pages, and chart selections outside the report', function () {
+    foreach ([['metrik' => 'late'], ['jenis' => 'konten', 'metrik' => 'leads'], ['page' => 0],
+        ['awal' => '2026-09-02'], ['awal' => '2026-09-02', 'akhir' => '2026-09-12'], ['geser' => -6]] as $bad) {
+        $this->getJson(route('report.details', $bad + ['metrik' => 'leads']))->assertUnprocessable();
+    }
+});
+
 it('uses scheduled dates for the content chart and counts a multi-channel piece once', function () {
     scheduled(['scheduled_for' => '2026-09-08', 'channels' => ['instagram', 'tiktok']]);
     scheduled(['scheduled_for' => '2026-09-08', 'status' => 'published']);
@@ -590,4 +655,46 @@ it('keeps the six content totals aligned with the date labels and the previous p
             ->where('summary.3.series', [0, 0, 0, 0, 2, 1])
             ->where('summary.3.was', 2)
             ->where('summary.3.value', 1));
+});
+
+it('compares cumulative arrivals, first signings, whole-cohort rates and values against calendar targets', function () {
+    $this->actingAs(User::factory()->create(['access_role' => 'manager']))->put(route('report.targets'), [
+        'month' => '2026-09', 'revision' => 0, 'leads' => 60, 'signed' => 30,
+        'conversion' => 40, 'value' => 45_000_000, 'published' => null, 'on_time' => null,
+    ])->assertSessionHasNoErrors();
+    arrived(['entered_at' => '2026-08-29'])->stageEvents()->createMany([
+        ['stage' => 'deal', 'entered_at' => '2026-09-01'],
+        ['stage' => 'client', 'entered_at' => '2026-09-02'],
+    ]);
+    arrived(['entered_at' => '2026-09-02'])->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-03']);
+    arrived(['entered_at' => '2026-09-03']);
+    arrived(['entered_at' => '2026-09-03']);
+
+    $this->get(route('report', ['dari' => '2026-09-01', 'sampai' => '2026-09-03']))->assertInertia(fn ($page) => $page
+        ->where('targets.chart.leads.current', [0, 1, 3])
+        ->where('targets.chart.leads.previous', [1, 1, 1])
+        ->where('targets.chart.signed.current', [1, 1, 2])
+        ->where('targets.chart.conversion.current', [null, 100, 33.33])
+        ->where('targets.chart.conversion.previous', [0, 0, 0])
+        ->where('targets.chart.conversion.target.2', 40)
+        ->where('targets.chart.value.target.2', 4_500_000)
+        ->where('targets.chart.value.current.2', 30_000_000)
+        ->where('targets.chart.leads.target.2', 6)
+        ->where('targets.chart.leads.target.29', 60));
+});
+
+it('uses leap years and never extends a short comparison month with artificial zeros', function () {
+    foreach (['2024-02', '2024-03'] as $month) {
+        $this->actingAs(User::factory()->create(['access_role' => 'admin']))->put(route('report.targets'), [
+            'month' => $month, 'revision' => 0, 'leads' => 58, 'signed' => null,
+            'conversion' => null, 'value' => null, 'published' => null, 'on_time' => null,
+        ])->assertSessionHasNoErrors();
+    }
+    $this->get(route('report', ['periode' => 'bulan', 'pada' => '2024-02-01']))->assertInertia(fn ($page) => $page
+        ->has('targets.chart.leads.target', 29)
+        ->where('targets.chart.leads.target.0', 2)
+        ->where('targets.chart.leads.target.28', 58));
+    $this->get(route('report', ['periode' => 'bulan', 'pada' => '2024-03-01']))->assertInertia(fn ($page) => $page
+        ->has('targets.chart.leads.current', 31)
+        ->has('targets.chart.leads.previous', 29));
 });

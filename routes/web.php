@@ -169,6 +169,8 @@ Route::middleware(['auth', 'verified', AuthorizeCrmAction::class])->group(functi
     /* The month and the week, counted rather than typed up by hand. The rows
        behind each table leave as CSV; the sheet itself prints. */
     Route::get('laporan', ReportController::class)->name('report');
+    Route::put('laporan/target', [ReportController::class, 'updateTargets'])->name('report.targets');
+    Route::get('laporan/rincian', [ReportController::class, 'details'])->name('report.details');
     Route::get('laporan/ekspor/{part}', [ReportController::class, 'export'])
         ->whereIn('part', ['konten', 'lead'])
         ->name('report.export');

@@ -1,7 +1,19 @@
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import {
+    ArrowDownRight,
+    ArrowUpRight,
+    ChevronRight,
+    Minus,
+} from 'lucide-react';
+import type { Inspect } from '@/components/report/detail-sheet';
 import { nf, nf1 } from '@/components/report/report-section';
 import type { Figure } from '@/components/report/report-trend';
 import { format, leadCount, linePath } from '@/components/report/report-trend';
+import {
+    ContentProgress,
+    leadTarget,
+    Progress,
+} from '@/components/report/target-progress';
+import type { ReportTargets } from '@/components/report/target-progress';
 import { cn } from '@/lib/utils';
 
 // Scheduling volume and work still waiting for its due date have no inherent target.
@@ -118,6 +130,95 @@ function Result({
     );
 }
 
+function ComparisonSummary({
+    figure: { key, value, was },
+    active,
+    change,
+    count,
+}: {
+    figure: Figure;
+    active: boolean;
+    change: Comparison | null;
+    count: string | null;
+}) {
+    return (
+        <span className="@container flex flex-wrap content-start items-center gap-x-3 gap-y-1 text-xs">
+            {change ? (
+                <Result
+                    change={change}
+                    smallBase={was !== null && was < 5}
+                    showPoints={key === 'conversion'}
+                />
+            ) : (
+                <span
+                    className={
+                        active ? 'text-primary-deep' : 'text-muted-foreground'
+                    }
+                >
+                    {value === null
+                        ? 'Tidak ada lead masuk'
+                        : 'Tanpa pembanding'}
+                </span>
+            )}
+            {was !== null && (
+                <span
+                    className={cn(
+                        'flex flex-wrap items-baseline gap-x-1 gap-y-0.5 @max-[10rem]:basis-full',
+                        (change?.percent || key === 'conversion') &&
+                            '@max-[17rem]:basis-full',
+                        active ? 'text-primary-deep' : 'text-muted-foreground',
+                    )}
+                >
+                    <span>
+                        Sebelumnya{' '}
+                        <span className="font-semibold whitespace-nowrap">
+                            {format(key, was)}
+                        </span>
+                    </span>
+                    {change &&
+                        change.difference !== 0 &&
+                        key !== 'conversion' && (
+                            <span
+                                className={cn(
+                                    'font-semibold whitespace-nowrap text-secondary-foreground',
+                                    key === 'value' &&
+                                        '@max-[13rem]:basis-full',
+                                )}
+                            >
+                                <span
+                                    aria-hidden
+                                    className={
+                                        key === 'value'
+                                            ? '@max-[13rem]:hidden'
+                                            : undefined
+                                    }
+                                >
+                                    ·{' '}
+                                </span>
+                                <span
+                                    className={
+                                        key === 'value'
+                                            ? '@min-[13rem]:sr-only'
+                                            : 'sr-only'
+                                    }
+                                >
+                                    Selisih{' '}
+                                </span>
+                                {change.change}
+                            </span>
+                        )}
+                </span>
+            )}
+
+            {count && (
+                <span className="basis-full font-medium text-secondary-foreground @min-[14.5rem]:hidden">
+                    {count}
+                </span>
+            )}
+        </span>
+    );
+}
+
 /** Each dot is one whole reporting window, oldest first. Only the last step is evaluated. */
 function HistoryLine({
     values,
@@ -199,157 +300,168 @@ export function MetricStrip({
     selected,
     select,
     labels,
+    targets,
 }: {
     figures: Figure[];
     selected: Figure;
     select: (figure: Figure) => void;
     labels: string[];
+    targets: ReportTargets;
 }) {
-    return (
-        <div
-            role="group"
-            aria-label="Pilih metrik grafik"
-            className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-lift @min-[47rem]:grid-cols-4"
-        >
-            {figures.map((figure) => {
-                const { key, value, was, series } = figure;
-                const active = key === selected.key;
-                const change = compare(key, value, was);
-                const cohort = figure.cohorts?.at(-1);
+    const goals = targets.eligible ? targets.months[targets.month] : undefined;
+    const published = figures.find((figure) => figure.key === 'published');
 
-                return (
-                    <button
-                        key={key}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => select(figure)}
-                        data-numeric
-                        title={`${figure.note} · ${format(key, value, true)} · sebelumnya ${format(key, was, true)}${change ? ' · selisih ' + change.exactChange : ''}`}
-                        className={cn(
-                            '@container relative flex min-w-0 flex-col gap-1.5 px-3 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary @min-[56rem]:px-5 @min-[56rem]:py-4',
-                            active
-                                ? 'bg-primary-soft text-primary-deep'
-                                : 'bg-card hover:bg-neutral-soft',
-                        )}
-                    >
-                        <span
+    const items = figures.map((figure) => ({
+        figure,
+        goal: leadTarget(figure, goals),
+    }));
+    // A partial set needs its own row so untargeted metrics don't inherit empty space.
+    const targeted = items.filter(({ goal }) => goal !== null);
+    const inline = targeted.length === items.length;
+
+    return (
+        <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-lift">
+            {/* Keep size containment on each row. Putting it on the button disables subgrid. */}
+            <div
+                role="group"
+                aria-label="Pilih metrik grafik"
+                className="grid min-w-0 grid-cols-2 gap-px @min-[47rem]:grid-cols-4"
+            >
+                {items.map(({ figure, goal }) => {
+                    const { key, value, was, series } = figure;
+                    const active = key === selected.key;
+                    const change = compare(key, value, was);
+                    const cohort = figure.cohorts?.at(-1);
+                    const count =
+                        cohort && cohort.leads > 0 ? leadCount(cohort) : null;
+
+                    return (
+                        <button
+                            key={key}
+                            type="button"
+                            aria-pressed={active}
+                            aria-haspopup="dialog"
+                            onClick={() => select(figure)}
+                            data-numeric
+                            title={`${figure.note} · ${format(key, value, true)} · sebelumnya ${format(key, was, true)}${change ? ' · selisih ' + change.exactChange : ''}`}
                             className={cn(
-                                'contents w-full flex-wrap items-baseline justify-between gap-x-2 text-[0.8438rem] font-semibold @min-[13rem]:flex',
-                                !active && 'text-secondary-foreground',
-                            )}
-                        >
-                            <span>{figure.label}</span>
-                            {cohort && cohort.leads > 0 && (
-                                <span className="order-1 text-xs font-medium">
-                                    {leadCount(cohort)}
-                                </span>
-                            )}
-                        </span>
-                        <span className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                            <span
-                                className={cn(
-                                    'leading-tight font-extrabold tracking-[-0.035em] @min-[13rem]:text-[1.875rem]',
-                                    key === 'value' || key === 'conversion'
-                                        ? 'text-xl'
-                                        : 'text-2xl',
-                                )}
-                            >
-                                {format(key, value)}
-                            </span>
-                            <span
-                                className="flex min-w-8 flex-1 justify-end"
-                                title={series
-                                    .map(
-                                        (v, i) =>
-                                            labels[i] +
-                                            ' · ' +
-                                            format(key, v, true),
-                                    )
-                                    .join('\n')}
-                            >
-                                <HistoryLine
-                                    values={series}
-                                    tone={change?.tone}
-                                />
-                            </span>
-                        </span>
-                        {change ? (
-                            <Result
-                                change={change}
-                                smallBase={was !== null && was < 5}
-                                showPoints={key === 'conversion'}
-                            />
-                        ) : (
-                            <span className="text-xs text-muted-foreground">
-                                {value === null
-                                    ? 'Tidak ada lead masuk'
-                                    : 'Tanpa pembanding'}
-                            </span>
-                        )}
-                        <span
-                            className={cn(
-                                'order-last flex flex-wrap gap-x-1.5 gap-y-0.5 text-xs',
+                                'group relative grid min-w-0 cursor-pointer grid-cols-1 grid-rows-subgrid gap-y-1 px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary @min-[56rem]:px-5 @min-[56rem]:py-3.5',
+                                inline ? 'row-span-4' : 'row-span-3',
                                 active
-                                    ? 'text-primary-deep'
-                                    : 'text-muted-foreground',
+                                    ? 'bg-primary-soft text-primary-deep'
+                                    : 'bg-card hover:bg-neutral-soft',
                             )}
                         >
-                            <span>
-                                Sebelumnya{' '}
-                                <span className="font-semibold whitespace-nowrap">
-                                    {format(key, was)}
+                            <span className="@container flex flex-wrap items-baseline justify-between gap-x-2 text-[0.8438rem] font-semibold">
+                                <span className="inline-flex items-center gap-1 text-primary-deep underline-offset-4 group-hover:underline group-focus-visible:underline @max-[8.5rem]:gap-0.5 @max-[8.5rem]:text-xs">
+                                    {figure.label}
+                                    <ChevronRight
+                                        aria-hidden
+                                        strokeWidth={2.25}
+                                        className="size-3.5 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-focus-visible:translate-x-0.5 print:hidden"
+                                    />
                                 </span>
-                            </span>
-                            {change &&
-                                change.difference !== 0 &&
-                                key !== 'conversion' && (
-                                    <span
-                                        className={cn(
-                                            'font-semibold whitespace-nowrap text-secondary-foreground',
-                                            key === 'value' &&
-                                                '@max-[13rem]:basis-full',
-                                        )}
-                                    >
-                                        <span
-                                            aria-hidden
-                                            className={
-                                                key === 'value'
-                                                    ? '@max-[13rem]:hidden'
-                                                    : undefined
-                                            }
-                                        >
-                                            ·{' '}
-                                        </span>
-                                        <span
-                                            className={
-                                                key === 'value'
-                                                    ? '@min-[13rem]:sr-only'
-                                                    : 'sr-only'
-                                            }
-                                        >
-                                            Selisih{' '}
-                                        </span>
-                                        {change.change}
+                                {count && (
+                                    <span className="hidden text-xs font-medium text-secondary-foreground @min-[14.5rem]:block">
+                                        {count}
                                     </span>
                                 )}
-                        </span>
-                        {active && (
-                            <span
-                                aria-hidden
-                                className="absolute inset-x-0 bottom-0 h-[3px] bg-primary"
+                            </span>
+                            <span className="@container flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                                <span
+                                    className={cn(
+                                        'leading-tight font-extrabold tracking-[-0.035em] @min-[13rem]:text-[1.875rem]',
+                                        key === 'value' || key === 'conversion'
+                                            ? 'text-xl'
+                                            : 'text-2xl',
+                                    )}
+                                >
+                                    {format(key, value)}
+                                </span>
+                                <span
+                                    className="flex min-w-8 flex-1 justify-end"
+                                    title={series
+                                        .map(
+                                            (v, i) =>
+                                                labels[i] +
+                                                ' · ' +
+                                                format(key, v, true),
+                                        )
+                                        .join('\n')}
+                                >
+                                    <HistoryLine
+                                        values={series}
+                                        tone={change?.tone}
+                                    />
+                                </span>
+                            </span>
+                            <ComparisonSummary
+                                figure={figure}
+                                active={active}
+                                change={change}
+                                count={count}
                             />
-                        )}
-                    </button>
-                );
-            })}
+                            {inline && goal && (
+                                <span className="@container mt-1.5 self-end">
+                                    <Progress {...goal} />
+                                </span>
+                            )}
+                            {active && (
+                                <span
+                                    aria-hidden
+                                    className="absolute inset-x-0 bottom-0 h-[3px] bg-primary"
+                                />
+                            )}
+                        </button>
+                    );
+                })}
+            </div>
+            {!inline && targeted.length > 0 && (
+                <div
+                    role="group"
+                    aria-label="Target bulanan Leads"
+                    className={cn(
+                        'grid min-w-0 gap-px',
+                        targeted.length === 3
+                            ? '@min-[54rem]:auto-cols-fr @min-[54rem]:grid-flow-col'
+                            : '@min-[36rem]:auto-cols-fr @min-[36rem]:grid-flow-col',
+                    )}
+                    data-numeric
+                >
+                    {targeted.map(
+                        ({ figure, goal }) =>
+                            goal && (
+                                <button
+                                    key={figure.key}
+                                    type="button"
+                                    aria-haspopup="dialog"
+                                    onClick={() => select(figure)}
+                                    title={`Lihat tren dan rincian ${figure.label}`}
+                                    className="group @container flex min-h-11 min-w-0 cursor-pointer items-end bg-card px-3 py-3 text-left hover:bg-neutral-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary @min-[56rem]:px-5"
+                                >
+                                    <Progress {...goal} label={figure.label} />
+                                </button>
+                            ),
+                    )}
+                </div>
+            )}
+            {published && goals && (
+                <ContentProgress
+                    published={published}
+                    goals={goals}
+                    timing={targets.timeliness}
+                />
+            )}
         </div>
     );
 }
 
 export function MetricHistory({
+    inspect,
     figure,
     labels,
 }: {
+    inspect: Inspect;
     figure: Figure;
     labels: string[];
 }) {
@@ -381,75 +493,86 @@ export function MetricHistory({
                         i > 0 ? compare(key, value, series[i - 1]) : null;
 
                     return (
-                        <li
-                            key={labels[i]}
-                            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2.5 @min-[48rem]:grid-cols-[15rem_1fr_7rem_6rem_10rem]"
-                        >
-                            <span
-                                className={cn(
-                                    current
-                                        ? 'font-bold text-primary-deep'
-                                        : 'text-secondary-foreground',
-                                )}
-                            >
-                                {labels[i]}
-                            </span>
-                            <span
-                                aria-hidden
-                                className="col-span-2 row-start-2 h-2 overflow-hidden rounded-sm bg-neutral-soft @min-[48rem]:col-span-1 @min-[48rem]:row-start-auto"
+                        <li key={labels[i]}>
+                            <button
+                                type="button"
+                                aria-haspopup="dialog"
+                                onClick={() =>
+                                    inspect({
+                                        metrik: key,
+                                        geser: String(i + 1 - series.length),
+                                    })
+                                }
+                                className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-md py-2.5 text-left hover:bg-neutral-soft focus-visible:outline-primary @min-[48rem]:grid-cols-[15rem_1fr_7rem_6rem_10rem]"
                             >
                                 <span
-                                    style={{
-                                        width: (100 * (value ?? 0)) / max + '%',
-                                    }}
                                     className={cn(
-                                        'block h-full rounded-sm',
                                         current
-                                            ? 'bg-primary'
-                                            : 'bg-muted-foreground/50',
+                                            ? 'font-bold text-primary-deep'
+                                            : 'text-secondary-foreground',
                                     )}
-                                />
-                            </span>
-                            <strong
-                                className="text-right"
-                                title={format(key, value, true)}
-                            >
-                                {format(key, value)}
-                                {cohort && (
-                                    <span className="block text-xs font-normal text-muted-foreground">
-                                        {leadCount(cohort)}
-                                    </span>
-                                )}
-                            </strong>
-                            <span
-                                className="text-xs text-muted-foreground @min-[48rem]:text-right"
-                                title={change?.exactChange}
-                            >
-                                {change ? (
-                                    <>
-                                        <span className="sr-only">
-                                            Selisih{' '}
-                                        </span>
-                                        {change.change}
-                                    </>
-                                ) : null}
-                            </span>
-                            <span className="text-right">
-                                {change ? (
-                                    <Result
-                                        change={change}
-                                        smallBase={(series[i - 1] ?? 0) < 5}
+                                >
+                                    {labels[i]}
+                                </span>
+                                <span
+                                    aria-hidden
+                                    className="col-span-2 row-start-2 h-2 overflow-hidden rounded-sm bg-neutral-soft @min-[48rem]:col-span-1 @min-[48rem]:row-start-auto"
+                                >
+                                    <span
+                                        style={{
+                                            width:
+                                                (100 * (value ?? 0)) / max +
+                                                '%',
+                                        }}
+                                        className={cn(
+                                            'block h-full rounded-sm',
+                                            current
+                                                ? 'bg-primary'
+                                                : 'bg-muted-foreground/50',
+                                        )}
                                     />
-                                ) : (
-                                    <span className="text-xs text-muted-foreground">
-                                        {value === null
-                                            ? '—'
-                                            : i === 0
-                                              ? 'Acuan awal'
-                                              : 'Tanpa pembanding'}
-                                    </span>
-                                )}
-                            </span>
+                                </span>
+                                <strong
+                                    className="text-right"
+                                    title={format(key, value, true)}
+                                >
+                                    {format(key, value)}
+                                    {cohort && (
+                                        <span className="block text-xs font-normal text-muted-foreground">
+                                            {leadCount(cohort)}
+                                        </span>
+                                    )}
+                                </strong>
+                                <span
+                                    className="text-xs text-muted-foreground @min-[48rem]:text-right"
+                                    title={change?.exactChange}
+                                >
+                                    {change ? (
+                                        <>
+                                            <span className="sr-only">
+                                                Selisih{' '}
+                                            </span>
+                                            {change.change}
+                                        </>
+                                    ) : null}
+                                </span>
+                                <span className="text-right">
+                                    {change ? (
+                                        <Result
+                                            change={change}
+                                            smallBase={(series[i - 1] ?? 0) < 5}
+                                        />
+                                    ) : (
+                                        <span className="text-xs text-muted-foreground">
+                                            {value === null
+                                                ? '—'
+                                                : i === 0
+                                                  ? 'Acuan awal'
+                                                  : 'Tanpa pembanding'}
+                                        </span>
+                                    )}
+                                </span>
+                            </button>
                         </li>
                     );
                 })}
