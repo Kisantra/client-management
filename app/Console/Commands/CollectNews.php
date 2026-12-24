@@ -87,6 +87,16 @@ class CollectNews extends Command
         }
 
         if ($edition['picks'] === []) {
+            // A previous run may have committed today's stories before the brief failed.
+            if ($this->option('brief')
+                && $edition['searchFailures'] === []
+                && $edition['problems'] === []
+                && NewsItem::whereDate('picked_on', $day)->exists()) {
+                $this->info('Tidak ada pilihan baru. Brief memakai berita yang sudah dipilih hari ini.');
+
+                return $this->call('news:brief');
+            }
+
             $this->warn('Tidak ada pilihan baru. Berita dan brief sebelumnya tetap tersimpan.');
 
             return $edition['searchFailures'] === [] && $edition['problems'] === [] ? self::SUCCESS : self::FAILURE;
