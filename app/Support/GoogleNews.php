@@ -60,7 +60,7 @@ final class GoogleNews
     }
 
     /**
-     * Every search, run once each, with the same story found twice kept once.
+     * Gather the searches and keep each story once.
      *
      * A search that fails is reported and skipped: six good searches are
      * still a day's news.
@@ -105,16 +105,24 @@ final class GoogleNews
         ];
     }
 
-    /**
-     * One search.
-     *
-     * @return Collection<int, NewsStory>
-     */
+    /** @return Collection<int, NewsStory> */
     public function search(string $query): Collection
+    {
+        // Even a 200 can carry a truncated feed. Fetching and parsing share
+        // the same two attempts so a bad body cannot restart the HTTP retries.
+        return retry(
+            2,
+            fn () => $this->fetch($query),
+            500,
+            static fn (Throwable $e) => $e instanceof RuntimeException,
+        );
+    }
+
+    /** @return Collection<int, NewsStory> */
+    private function fetch(string $query): Collection
     {
         try {
             $response = Http::timeout((int) $this->config['timeout'])
-                ->retry(2, 500, throw: false)
                 ->get(self::ENDPOINT, [
                     'q' => trim($query).' '.$this->period(),
                     'hl' => $this->config['language'],
@@ -237,7 +245,7 @@ final class GoogleNews
             libxml_use_internal_errors($previous);
         }
 
-        if ($feed === false) {
+        if ($feed === false || ! $feed->xpath('/rss/channel')) {
             throw new RuntimeException('Jawaban Google News bukan RSS yang bisa dibaca.');
         }
 
