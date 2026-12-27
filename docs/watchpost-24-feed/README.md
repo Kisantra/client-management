@@ -1,60 +1,59 @@
-# Watchpost 24 · Recover the morning edition after an unreadable feed
+# Watchpost 24 · Recover the morning news and daily brief
 
-At 06:00 WITA, `news:collect --brief` searches Google News, scores the headlines, stores **Berita Terbaru**, then drafts **Brief Harian**. A broken search response can leave both pages empty for the day. The failure occurs before scoring, so retrying the scoring request cannot recover these stories.
+At 06:00 WITA, `news:collect --brief` searches Google News, scores headlines, selects stories for **Berita Terbaru** and drafts **Brief Harian**. Staff can turn each suggestion into a linked record in **Ide Konten**.
 
-Watchpost recorded the scheduler’s exit code 1 without the child command’s output. The test below reproduces that exit code on `main` at `d391b46`. The historical response and failure stage remain unknown.
+Watchpost recorded the scheduler’s exit code 1. The latest event contains no child process output, HTTP status or failing stage. The underlying cause of that production run is still unknown. The example below reproduces a failure on the same command in a controlled environment.
 
-## What changed
+## Why the second request failed
 
-[GoogleNews](../../app/Support/GoogleNews.php) previously retried an HTTP failure but parsed the response only after the retry loop had finished. Truncated XML therefore failed on the first HTTP 200. A well-formed HTML error page was worse. It had no RSS items, so the command could exit successfully with no edition.
+I simulated one feed that replied with HTTP 429 and `Retry-After: 3` until three seconds had elapsed. On `main` at `d391b46`, the second request arrived at 500 ms and was rejected again. The job exited before scoring. Combining [PR 20](https://github.com/Kisantra/client-management/pull/20), [PR 25](https://github.com/Kisantra/client-management/pull/25) and [PR 26](https://github.com/Kisantra/client-management/pull/26) produced the same result.
 
-Each search now has **two attempts total** to fetch and parse a document containing `/rss/channel`. The delay between attempts remains 500 ms. An empty channel is a valid quiet morning. If both attempts fail, the command keeps the warning for that query and can still use other searches. When the failed search leaves no picks, the scheduled command returns a failure and leaves existing stories intact.
+[GoogleNews](../../app/Support/GoogleNews.php) and [NewsFeedBusy](../../app/Support/NewsFeedBusy.php) now honor a short `Retry-After` on HTTP 429 and 503. An integer delay or a GMT date up to 60 seconds ahead can defer the second attempt. A missing, zero or elapsed delay keeps the usual 500 ms pause. Retrieval and parsing share at most two attempts per query.
 
-The retry covers one feed GET. It does not repeat a successful search, scoring, article retrieval or drafting. No schedule, configuration, database or UI changes are required.
+If the delay exceeds a minute, is malformed or is still positive after the last attempt, the job defers the remaining queries to the same endpoint. It keeps earlier results and reports which searches it skipped. With no usable picks after a search failure, it leaves stored stories intact, logs the search stage and reason, and exits 1. A valid empty channel on a healthy feed still counts as a successful search.
 
-## Reproduce locally
+## How the fixes work together
 
-Run the [six regression cases](../../tests/Feature/NewsFeedTest.php) in the Laravel test environment with a disposable database.
-
-```sh
-DB_CONNECTION=sqlite DB_DATABASE=:memory: php vendor/bin/pest tests/Feature/NewsFeedTest.php
-```
-
-The tests simulate the feeds and AI provider and disable unexpected HTTP calls. Five cases failed on both `main` and a local combination of [PR 20](https://github.com/Kisantra/client-management/pull/20) and [PR 25](https://github.com/Kisantra/client-management/pull/25). All six pass with this change.
-
-| Search responses | Result after the fix |
+| Stage | Behavior |
 |---|---|
-| Truncated XML, then RSS | The news and brief are saved. |
-| HTML with HTTP 200, then RSS | The error page gets one retry and the edition is saved. |
-| Unreadable body, then RSS without a channel | Failure after two attempts. Saved news remains available. |
-| HTTP 503, then RSS without a channel | Same failure with no third request. |
-| Valid RSS with an empty channel | Success on the first attempt, with no draft request. |
-| Three queries with a mix of good feeds, invalid content, HTTP 503 and a connection failure | Both good results survive. The remaining query reports its last error. |
+| Search | Retry truncated XML or an HTML error page once. Require an RSS channel. Report the final status or a short connection error without logging the response body or raw network details. |
+| Scoring and drafting | [OpenAiNews](../../app/Support/OpenAiNews.php) retries explicit transient failures once. It avoids replaying a timed-out request or retrying invalid credentials, exhausted quota and long throttles. |
+| Same-day recovery | [CollectNews](../../app/Console/Commands/CollectNews.php) can finish a [missing brief](../watchpost-24/README.md) from saved WITA picks when a healthy rerun has no new selections. An existing brief and its linked ideas survive a rerun. |
+
+The original commits from the three PRs are included. Review the [additional feed timing and logging change](https://github.com/Kisantra/client-management/commit/b9479ff78b3963d7c53d683de8bf92347b2b8fe5) separately if those PRs have already been reviewed.
 
 ## What the team sees
 
-I ran the scheduled command locally with one simulated search and two example stories. The first response ended mid-item. The next response was complete. The screenshots show local pages with synthetic data in Orca.
+These Orca screenshots show a local, initially empty database with fictional stories. Both the feed and AI responses were simulated. A real account with an older edition would still see that edition during the outage.
 
-| Run | Exit | Feed requests | Stories | Briefs | Suggestions | Backlog items |
-|---|---:|---:|---:|---:|---:|---:|
-| Main | 1 | 1 | 0 | 0 | 0 | 0 |
-| Fixed | 0 | 2 | 2 | 1 | 2 | 0 |
-| Fixed rerun after taking a suggestion | 0 | 2 | 2 | 1 | 2 | 1 |
+| Run | Second feed request | Exit | AI requests | Stories | Briefs | Suggestions | Ideas taken |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Main | 0.5 s | 1 | 0 | 0 | 0 | 0 | 0 |
+| PRs 20, 25 and 26 together | 0.5 s | 1 | 0 | 0 | 0 | 0 | 0 |
+| With the timing fix | 3 s | 0 | 3 | 2 | 1 | 2 | 0 |
+| Rerun after choosing the first idea | 3 s | 0 | 2 | 2 | 1 | 2 | 1 |
 
 | Page | Before | After |
 |---|---|---|
-| Berita Terbaru | [![No stored stories](before-news.png)](before-news.png) | [![Two stories for the morning](news.png)](news.png) |
-| Brief Harian | [![No brief](before-brief.png)](before-brief.png) | [![Two topics and two suggested ideas](brief.png)](brief.png) |
+| Berita Terbaru | [![Empty edition](before-news.png)](before-news.png) | [![Two selected stories](news.png)](news.png) |
+| Brief Harian | [![No saved brief](before-brief.png)](before-brief.png) | [![Two topics and suggestions](brief.png)](brief.png) |
 
-I chose **Jadikan ide** on the first suggestion. The [updated brief](idea.png) shows **Sudah diambil**. MySQL confirmed one linked backlog record with the original source URL. Running the same morning again left one brief and one linked record.
+After I clicked **Jadikan ide** and reran the command, the [brief still showed Sudah diambil](idea.png). The SQLite record retained the suggestion’s source URL. There was one brief and one linked backlog item.
 
-## Verification
+## Reproduce and verify
 
-| Code under test | MySQL 9.6 | SQLite |
-|---|---:|---:|
-| This branch | 583 tests, 7,776 assertions | 583 tests, 7,776 assertions |
-| This branch with PRs 20 and 25 | 593 tests, 7,831 assertions | 593 tests, 7,831 assertions |
+Run the following on a local checkout with a test application key and installed dependencies. The [timing tests](../../tests/Feature/NewsThrottleTest.php) simulate elapsed time and block unexpected HTTP calls.
 
-PHP 8.4 passed all 70 focused news and brief tests on this branch and 80 with the other two PRs. Pint, ESLint, Prettier, TypeScript, 15 report tests and the client and SSR builds passed. PHPStan passed for the changed class. The repository-wide run reported the same 381 findings as the base.
+```sh
+DB_CONNECTION=sqlite DB_DATABASE=:memory: php -d memory_limit=768M vendor/bin/pest \
+  tests/Feature/NewsThrottleTest.php tests/Feature/NewsFeedTest.php \
+  tests/Feature/NewsCollectTest.php tests/Feature/NewsBriefTest.php tests/Feature/NewsReviewTest.php
+```
 
-After release, check both pages for the next WITA edition and compare with the scheduler output. If the job fails again, check for `Gagal mencari` and the final search error, then check scoring and drafting separately. If the news is already saved and only the brief is missing, `php artisan news:brief` retries the draft for the current WITA date. That command may incur provider charges.
+With these same 60 checks, 40 passed on upstream main, 52 on the combined PRs, and all 60 with this fix. The 11 new cases cover both header formats, the 60-second limit, an expired date, missing or invalid delays, retained results, request counts and redaction.
+
+The full PHP suite passed on both MySQL 9.6 and SQLite with 604 tests and 7,900 assertions each. Pint, ESLint, Prettier, TypeScript, 15 report tests and the client and SSR builds passed. PHPStan passed on the five changed application files. Its full scan reported the same 381 findings as upstream main.
+
+## After deployment
+
+Check the next 06:00 WITA run against the dates on both pages. For a new failure, check the application log for `news:collect gagal` and its `stage` and `reason`, or `news:brief gagal` and the affected day. If today’s news is already stored and only the draft is missing, `php artisan news:brief` retries drafting for the current WITA date. A real run can incur provider charges.
