@@ -7,6 +7,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use RuntimeException;
 use SimpleXMLElement;
 use Throwable;
@@ -73,12 +74,23 @@ final class GoogleNews
         $items = [];
         $counts = [];
         $failed = [];
+        $paused = false;
 
         foreach ($queries as $query) {
+            if ($paused) {
+                $failed[$query] = 'Pencarian ditunda atas permintaan Google News.';
+
+                continue;
+            }
+
             try {
                 $found = $this->search($query);
             } catch (RuntimeException $e) {
                 $failed[$query] = $e->getMessage();
+
+                // All queries use the same endpoint. Don't bypass a remaining
+                // wait by sending the next search straight away.
+                $paused = $e instanceof NewsFeedBusy && $e->seconds !== 0;
 
                 continue;
             }
@@ -110,12 +122,18 @@ final class GoogleNews
     {
         // Even a 200 can carry a truncated feed. Fetching and parsing share
         // the same two attempts so a bad body cannot restart the HTTP retries.
-        return retry(
-            2,
-            fn () => $this->fetch($query),
-            500,
-            static fn (Throwable $e) => $e instanceof RuntimeException,
-        );
+        try {
+            return $this->fetch($query);
+        } catch (RuntimeException $e) {
+            $seconds = $e instanceof NewsFeedBusy ? $e->seconds : 0;
+            if ($seconds === null) {
+                throw $e;
+            }
+
+            Sleep::for(max(500, $seconds * 1000))->milliseconds();
+        }
+
+        return $this->fetch($query);
     }
 
     /** @return Collection<int, NewsStory> */
@@ -130,7 +148,12 @@ final class GoogleNews
                     'ceid' => $this->config['country'].':'.$this->config['language'],
                 ]);
         } catch (ConnectionException $e) {
-            throw new RuntimeException('Google News tidak bisa dihubungi: '.$e->getMessage(), 0, $e);
+            throw new RuntimeException('Google News tidak bisa dihubungi.', 0, $e);
+        }
+
+        $delay = trim($response->header('Retry-After'));
+        if (in_array($response->status(), [429, 503], true) && $delay !== '') {
+            throw new NewsFeedBusy($response->status(), $delay);
         }
 
         if (! $response->successful()) {

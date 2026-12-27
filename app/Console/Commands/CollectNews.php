@@ -102,7 +102,7 @@ class CollectNews extends Command
 
             return $edition['searchFailures'] === []
                 ? self::SUCCESS
-                : $this->failedEdition('search', 'Sebagian atau seluruh pencarian Google News gagal.');
+                : $this->failedEdition('search', 'Sebagian atau seluruh pencarian Google News gagal.', array_values($edition['searchFailures']));
         }
 
         /* Per pick: its own story, then the coverage folded into it, for the
@@ -202,7 +202,7 @@ class CollectNews extends Command
         return $this->option('brief') ? $this->call('news:brief') : self::SUCCESS;
     }
 
-    /** @param list<string> $problems Safe messages from the news judge, never raw HTTP responses. */
+    /** @param list<string> $problems Safe messages from the feed or news judge, never raw HTTP responses. */
     private function failedEdition(string $stage, string $message, array $problems = []): int
     {
         $this->error($message);
