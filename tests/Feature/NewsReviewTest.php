@@ -110,7 +110,7 @@ it('keeps the stories a failed batch could not score, and lists them when asked 
             ['id' => 1, 'score' => 9, 'category' => 'Regulasi', 'reason' => 'x'],
             ['id' => 2, 'score' => 9, 'category' => 'Regulasi', 'reason' => 'y'],
         ]),
-        openAiIsDown(),
+        ...openAiOutage(),
         openAiPicks([
             ['id' => 1, 'topic' => 'Tiga', 'same_as' => []],
             ['id' => 2, 'topic' => 'Dua', 'same_as' => []],
