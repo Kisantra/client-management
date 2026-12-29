@@ -578,6 +578,490 @@ it('compares conversions by arrival channel independently of current client stat
         ->assertJsonPath('conversion', 33.33);
 });
 
+it('attributes each arrival to its calendar ID once on both tabs and values only conversions in the window', function () {
+    $title = 'Panduan PPh';
+    $first = scheduled(['title' => $title, 'channels' => ['instagram', 'tiktok'], 'scheduled_for' => '2026-08-10']);
+    $second = scheduled(['title' => $title]);
+    $won = arrived(['content_id' => $first->id, 'entered_at' => '2026-09-01', 'value' => 14_500_000]);
+    $won->stageEvents()->createMany([
+        ['stage' => 'deal', 'entered_at' => '2026-09-08'],
+        ['stage' => 'client', 'entered_at' => '2026-09-09'],
+    ]);
+    arrived(['content_id' => $first->id, 'channel' => 'tiktok', 'entered_at' => '2026-09-09'])
+        ->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-10']);
+    arrived(['content_id' => $first->id, 'entered_at' => '2026-08-21'])
+        ->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-03']);
+    arrived(['content_id' => $first->id])->delete();
+    arrived(['content_id' => $second->id]);
+    arrived(['source' => $title]);
+    $period = ['dari' => '2026-09-01', 'sampai' => '2026-09-09'];
+    foreach (['leads', 'konten'] as $kind) {
+        $this->get(route('report', ['jenis' => $kind] + $period))
+            ->assertInertia(fn ($page) => $page->has('contributions', 3)
+                ->where('contributions.0.id', $first->id)->where('contributions.0.title', $title)
+                ->where('contributions.0.scheduled', '2026-08-10')
+                ->where('contributions.0.leads', 2)->where('contributions.0.converted', 1)
+                ->where('contributions.0.conversion', 50)->where('contributions.0.value', 14_500_000)
+                ->where('contributions', fn ($rows) => collect($rows)->sum('leads') === 4
+                    && collect($rows)->firstWhere('id', $second->id)['value'] === 0
+                    && collect($rows)->whereNull('id')->sum('leads') === 1));
+    }
+    $query = ['metrik' => 'conversion', 'asal_konten' => $first->id] + $period;
+    $this->getJson(route('report.details', ['hasil' => 'berhasil'] + $query))
+        ->assertOk()->assertJsonPath('count', 2)->assertJsonPath('total', 1)->assertJsonPath('value', 14_500_000)
+        ->assertJsonPath('rows.0.id', $won->id)->assertJsonPath('conversion', 50);
+    $this->getJson(route('report.details', ['hasil' => 'belum', 'channel' => 'tiktok'] + $query))
+        ->assertOk()->assertJsonPath('count', 1)->assertJsonPath('total', 1)->assertJsonPath('converted', 0);
+});
+
+it('keeps unlinked leads separate and preserves the content selection in filtered CSV exports', function () {
+    $piece = scheduled(['title' => 'Tips pajak']);
+    $other = scheduled();
+    $detached = arrived(['company' => 'Lepas', 'content_id' => $other->id]);
+    $other->delete();
+    arrived(['company' => 'Terhubung', 'content_id' => $piece->id])
+        ->stageEvents()->create(['stage' => 'client', 'entered_at' => '2026-09-09']);
+    arrived(['company' => 'Belum', 'content_id' => $piece->id]);
+    $this->getJson(route('report.details', ['metrik' => 'conversion', 'asal_konten' => 'tanpa']))
+        ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('rows.0.id', $detached->id);
+    $file = $this->get(route('report.export', ['part' => 'lead', 'metrik' => 'conversion',
+        'asal_konten' => $piece->id, 'hasil' => 'berhasil']))->assertOk()->streamedContent();
+    expect($file)->toContain('Tips pajak', 'Terhubung')->not->toContain('Lepas', 'PT Belum');
+    foreach (['0', '-1', '1a', 'semua', ['1']] as $value) {
+        $this->getJson(route('report.details', ['metrik' => 'conversion', 'asal_konten' => $value]))->assertUnprocessable();
+    }
+    foreach ([['metrik' => 'signed'], ['jenis' => 'konten', 'metrik' => 'planned']] as $invalid) {
+        $this->getJson(route('report.details', ['asal_konten' => $piece->id] + $invalid))->assertUnprocessable();
+    }
+});
+
+it('follows six arrival cohorts across months through inclusive deadlines without changing in-period conversion', function () {
+    $period = ['periode' => 'bulan', 'pada' => '2026-05-01'];
+    $start = Carbon::parse('2026-05-28');
+    foreach ([0, 7, 14, 30, 60, 90, 91, null] as $i => $day) {
+        $lead = arrived(['company' => 'Horizon '.($i + 1), 'channel' => $i % 2 ? 'web' : 'tiktok', 'entered_at' => $start]);
+        if ($day !== null) {
+            $lead->stageEvents()->createMany([
+                ['stage' => 'deal', 'entered_at' => $start->copy()->addDays($day)],
+                ['stage' => 'client', 'entered_at' => $start->copy()->addDays($day + 1)],
+            ]);
+        }
+    }
+    arrived(['entered_at' => '2026-05-10'])->delete();
+    arrived(['entered_at' => '2026-04-20']);
+    $this->get(route('report', $period))->assertInertia(fn ($page) => $page
+        ->where('summary.2.value', 12.5)
+        ->where('timing.horizons', [7, 14, 30, 60, 90])
+        ->has('timing.cohorts', 6)
+        ->where('timing.cohorts.0.start', '2025-12-01')
+        ->where('timing.cohorts.0.cells.0', null)
+        ->where('timing.cohorts.4.cells.0.rate', 0)
+        ->where('timing.cohorts.5.count', 8)
+        ->where('timing.cohorts.5.cells', fn ($cells) => collect($cells)->pluck('rate')->all() === [25, 37.5, 50, 62.5, 75])
+        ->where('timing.durations.0.current.median', 30)
+        ->where('timing.durations.0.current.count', 7));
+    $query = ['metrik' => 'conversion', 'kohor' => 7] + $period;
+    $this->getJson(route('report.details', ['hasil' => 'berhasil'] + $query))
+        ->assertOk()->assertJsonPath('count', 8)->assertJsonPath('total', 2)->assertJsonPath('conversion', 25)
+        ->assertJsonPath('rows.0.signed', '2026-06-04')->assertJsonPath('rows.0.days', 7);
+    $this->getJson(route('report.details', ['hasil' => 'belum', 'channel' => 'web'] + $query))
+        ->assertOk()->assertJsonPath('count', 4)->assertJsonPath('total', 3)->assertJsonPath('rows.0.signed', null);
+    $this->getJson(route('report.details', ['geser' => -1] + $query))
+        ->assertOk()->assertJsonPath('count', 1)->assertJsonPath('converted', 0);
+    $csv = $this->get(route('report.export', ['part' => 'lead', 'hasil' => 'berhasil'] + $query))->assertOk()->streamedContent();
+    expect($csv)->toContain('hari ke-7', 'Horizon 2', '2026-06-04')->not->toContain('Horizon 3');
+    $this->get(route('report', ['jenis' => 'konten'] + $period))->assertInertia(fn ($page) => $page->missing('timing'));
+});
+
+it('withholds immature cohorts including early wins and ignores future events and future arrivals', function () {
+    arrived(['entered_at' => '2026-09-01'])->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-10']);
+    arrived(['entered_at' => '2026-09-02'])->stageEvents()->create(['stage' => 'client', 'entered_at' => '2026-09-09']);
+    arrived(['entered_at' => '2026-09-10']);
+    $this->get(route('report'))->assertInertia(fn ($page) => $page
+        ->where('timing.cohorts.5.count', 2)->where('timing.cohorts.5.cells.0.rate', 50)
+        ->where('timing.cohorts.5.cells.1', null)->where('timing.durations.0.current.count', 1));
+    arrived(['entered_at' => '2026-09-03']);
+    $this->get(route('report'))->assertInertia(fn ($page) => $page
+        ->where('timing.cohorts.5.cells.0', null)->where('timing.cohorts.5.latest', '2026-09-03'));
+    $this->getJson(route('report.details', ['metrik' => 'conversion', 'kohor' => 7]))->assertUnprocessable();
+    foreach ([
+        ['metrik' => 'conversion', 'kohor' => 8], ['metrik' => 'leads', 'kohor' => 7],
+        ['metrik' => 'leads', 'durasi' => 'client'], ['metrik' => 'leads', 'durasi' => 'lead', 'tahap' => 'lead'],
+        ['metrik' => 'leads', 'durasi' => 'closing', 'geser' => -2],
+        ['metrik' => 'planned', 'jenis' => 'konten', 'durasi' => 'lead'],
+        ['metrik' => 'conversion', 'kohor' => 30, 'asal_konten' => 1],
+    ] as $bad) {
+        $this->getJson(route('report.details', $bad))->assertUnprocessable();
+    }
+});
+
+it('measures completed stage visits per lead, resets on reopening and aligns previous observation time', function () {
+    $lead = arrived(['company' => 'Maju', 'entered_at' => '2026-09-01']);
+    foreach ([['lead', 1], ['kontak', 2], ['kontak', 4], ['proposal', 5], ['kontak', 6], ['deal', 8], ['client', 8]] as [$key, $day]) {
+        $lead->stageEvents()->create(['stage' => $key, 'entered_at' => "2026-09-0$day"]);
+    }
+    arrived(['company' => 'Baru', 'entered_at' => '2026-09-08'])->stageEvents()->createMany([
+        ['stage' => 'deal', 'entered_at' => '2026-09-07'],
+        ['stage' => 'lead', 'entered_at' => '2026-09-08'],
+        ['stage' => 'client', 'entered_at' => '2026-09-08'],
+    ]);
+    arrived(['entered_at' => '2026-09-09'])->stageEvents()->create(['stage' => 'kontak', 'entered_at' => '2026-09-09']);
+    arrived(['entered_at' => '2026-08-25'])->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-01']);
+    arrived(['entered_at' => '2026-08-26'])->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-08-29']);
+    $this->get(route('report'))->assertInertia(fn ($page) => $page
+        ->where('timing.previousUntil', '2026-08-31')
+        ->where('timing.durations.0.current.median', 3.5)->where('timing.durations.0.previous.median', 3)
+        ->where('timing.durations.1.current.median', 0.5)
+        ->where('timing.durations.2.current.count', 1)->where('timing.durations.2.current.median', 3)
+        ->where('timing.durations.3.current.median', null)
+        ->where('timing.durations.4.current.median', 1)->where('timing.durations.5.current.median', 0));
+    $query = ['metrik' => 'leads', 'durasi' => 'closing'];
+    $this->getJson(route('report.details', $query))->assertOk()->assertJsonPath('median', 3.5)
+        ->assertJsonPath('total', 2)->assertJsonPath('rows.0.duration', 0);
+    $this->getJson(route('report.details', ['geser' => -1] + $query))->assertOk()
+        ->assertJsonPath('median', 3)->assertJsonPath('total', 1)->assertJsonPath('until', '2026-08-31');
+    $query['durasi'] = 'kontak';
+    $this->getJson(route('report.details', $query))->assertOk()->assertJsonPath('total', 1)
+        ->assertJsonPath('rows.0.id', $lead->id)->assertJsonPath('rows.0.duration', 3);
+    $csv = $this->get(route('report.export', ['part' => 'lead'] + $query))->assertOk()->streamedContent();
+    expect($csv)->toContain('Kontak', 'Maju', 'Durasi (hari)')->not->toContain('Baru');
+});
+
+it('keeps the observation cutoff aligned across months and computes medians before pagination', function () {
+    $month = ['periode' => 'bulan', 'pada' => '2026-09-15'];
+    foreach (range(0, 20) as $index) {
+        $when = Carbon::parse('2026-08-01')->addDays(min(8, $index));
+        arrived(['entered_at' => '2026-08-01', 'company' => 'Contoh '.$index])
+            ->stageEvents()->create(['stage' => 'deal', 'entered_at' => $when]);
+    }
+    arrived(['entered_at' => '2026-08-01'])->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-08-10']);
+    $this->get(route('report', $month))->assertInertia(fn ($page) => $page
+        ->where('timing.previousUntil', '2026-08-09')
+        ->where('timing.durations.0.previous.count', 21)
+        ->where('timing.durations.0.previous.median', 8)
+        ->where('timing.cohorts.4.cells.2.converted', 22));
+    $this->getJson(route('report.details', $month + ['metrik' => 'leads', 'durasi' => 'closing', 'geser' => -1, 'page' => 2]))
+        ->assertOk()->assertJsonPath('total', 21)->assertJsonPath('rows.0.duration', 0)
+        ->assertJsonPath('median', 8)->assertJsonCount(1, 'rows');
+    $this->get(route('report', ['periode' => 'bulan', 'pada' => '2026-08-01']))->assertInertia(fn ($page) => $page
+        ->where('timing.previousUntil', '2026-08-09'));
+    $this->get(route('report', ['periode' => 'minggu', 'pada' => '2026-09-09']))->assertInertia(fn ($page) => $page
+        ->where('timing.cohorts.5.start', '2026-09-07')
+        ->where('timing.cohorts.4.end', '2026-09-06')
+        ->where('timing.previousUntil', '2026-09-02'));
+});
+
+it('compares channels using first closing, equal observation time and estimates from wins only', function () {
+    $period = ['periode' => 'bulan', 'pada' => '2026-08-01'];
+    $first = arrived(['entered_at' => '2026-08-30', 'company' => 'Lintas', 'value' => 12_000_000, 'owner' => 'Bayu']);
+    $first->stageEvents()->createMany([
+        ['stage' => 'deal', 'entered_at' => '2026-09-02'],
+        ['stage' => 'client', 'entered_at' => '2026-09-03'],
+    ]);
+    arrived(['entered_at' => '2026-08-31', 'company' => 'Langsung', 'value' => 4_000_000, 'owner' => 'Sari'])
+        ->stageEvents()->create(['stage' => 'client', 'entered_at' => '2026-08-31']);
+    arrived(['entered_at' => '2026-08-01', 'company' => 'Menunggu', 'value' => 200_000_000, 'owner' => 'Bayu'])
+        ->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-09-10']);
+    arrived(['entered_at' => '2026-08-30'])->delete();
+    arrived(['entered_at' => '2026-08-04', 'channel' => 'web']);
+    arrived(['entered_at' => '2026-07-03', 'channel' => 'linkedin']);
+    arrived(['entered_at' => '2026-07-31', 'company' => 'Tepat waktu'])
+        ->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-08-09']);
+    arrived(['entered_at' => '2026-07-30', 'company' => 'Lewat batas'])
+        ->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-08-10']);
+
+    $this->get(route('report', $period))->assertInertia(fn ($page) => $page
+        ->where('sources.0.conversion', 33.33)
+        ->has('timing.channels', 3)
+        ->where('timing.channels.0.key', 'instagram')
+        ->where('timing.channels.0.current.leads', 3)->where('timing.channels.0.current.converted', 2)
+        ->where('timing.channels.0.current.conversion', 66.67)->where('timing.channels.0.current.median', 1.5)
+        ->where('timing.channels.0.current.value', 16_000_000)
+        ->where('timing.channels.0.previous.conversion', 50)->where('timing.channels.0.previous.median', 9)
+        ->where('timing.channels.1.key', 'linkedin')->where('timing.channels.1.current', null)
+        ->where('timing.channels.2.key', 'web')->where('timing.channels.2.previous', null)
+        ->where('timing.channels.2.current.median', null)->where('timing.channels.2.current.conversion', 0));
+    $query = $period + ['metrik' => 'conversion', 'performa_channel' => 1, 'channel' => 'instagram'];
+    $this->getJson(route('report.details', $query + ['hasil' => 'berhasil']))->assertOk()
+        ->assertJsonPath('performance.value', 16_000_000)->assertJsonPath('performance.median', 1.5)
+        ->assertJsonPath('conversion', 66.67)->assertJsonPath('total', 2)->assertJsonPath('rows.0.days', 0);
+    $this->getJson(route('report.details', $query + ['pj' => 'Bayu', 'hasil' => 'belum']))->assertOk()
+        ->assertJsonPath('performance.value', 12_000_000)->assertJsonPath('performance.median', 3)
+        ->assertJsonPath('conversion', 50)->assertJsonPath('total', 1)->assertJsonPath('rows.0.signed', null);
+    $previous = $query + ['geser' => -1, 'hasil' => 'berhasil'];
+    $this->getJson(route('report.details', $previous))->assertOk()
+        ->assertJsonPath('until', '2026-08-09')->assertJsonPath('performance.median', 9)
+        ->assertJsonPath('conversion', 50)->assertJsonPath('total', 1);
+    $csv = $this->get(route('report.export', $previous + ['part' => 'lead']))->assertOk()->streamedContent();
+    expect($csv)->toContain('Pengamatan hingga', 'Estimasi nilai konversi', '2026-08-09', 'Tepat waktu')
+        ->not->toContain('Lewat batas', 'Lintas');
+});
+
+it('limits channel comparisons to elapsed days and disallows unrelated report filters', function () {
+    $period = ['periode' => 'bulan', 'pada' => '2026-09-01'];
+    arrived(['entered_at' => '2026-09-01']);
+    arrived(['entered_at' => '2026-08-09'])->stageEvents()->create(['stage' => 'client', 'entered_at' => '2026-08-09']);
+    arrived(['entered_at' => '2026-08-10']);
+    arrived(['entered_at' => '2026-09-10']);
+    $this->get(route('report', $period))->assertInertia(fn ($page) => $page
+        ->where('timing.channels.0.current.leads', 1)->where('timing.channels.0.previous.leads', 1)
+        ->where('timing.channels.0.previous.median', 0)->where('timing.channels.0.previous.conversion', 100));
+    foreach ([
+        ['metrik' => 'leads'], ['jenis' => 'konten', 'metrik' => 'planned'], ['geser' => -2],
+        ['kohor' => 30], ['asal_konten' => 'tanpa'], ['performa_channel' => 'all'], ['aktif' => 1],
+    ] as $bad) {
+        $this->getJson(route('report.details', $bad + ['performa_channel' => 1, 'metrik' => 'conversion']))->assertUnprocessable();
+    }
+});
+
+it('attributes first conversion to the current lead owner and keeps comparison-only owners visible', function () {
+    $period = ['periode' => 'bulan', 'pada' => '2026-08-01'];
+    $won = arrived(['entered_at' => '2026-08-31', 'owner' => 'Bayu']);
+    $won->stageEvents()->createMany([
+        ['stage' => 'deal', 'entered_at' => '2026-09-01'],
+        ['stage' => 'client', 'entered_at' => '2026-09-02'],
+    ]);
+    $won->update(['owner' => 'Sari']);
+    arrived(['entered_at' => '2026-08-02', 'owner' => 'Sari']);
+    arrived(['entered_at' => '2026-07-30', 'owner' => 'Bayu'])
+        ->stageEvents()->create(['stage' => 'deal', 'entered_at' => '2026-08-10']);
+
+    $this->get(route('report', $period))->assertInertia(fn ($page) => $page
+        ->has('timing.team.conversion', 2)
+        ->where('timing.team.conversion', function ($rows) {
+            $byOwner = collect($rows)->keyBy('name');
+
+            return $byOwner['Sari']['current']['rate'] === 50 && $byOwner['Sari']['previous'] === null
+                && $byOwner['Bayu']['current'] === null && $byOwner['Bayu']['previous']['rate'] === 0;
+        }));
+    $query = $period + ['metrik' => 'conversion', 'performa_pj' => 1];
+    $this->getJson(route('report.details', $query + ['pj' => 'Sari', 'hasil' => 'berhasil']))->assertOk()
+        ->assertJsonPath('count', 2)->assertJsonPath('total', 1)->assertJsonPath('rows.0.id', $won->id)
+        ->assertJsonPath('conversion', 50)->assertJsonPath('performance.median', 1);
+    $this->getJson(route('report.details', $query + ['geser' => -1, 'pj' => 'Bayu']))->assertOk()
+        ->assertJsonPath('until', '2026-08-09')->assertJsonPath('count', 1)->assertJsonPath('conversion', 0);
+});
+
+it('compares elapsed schedules and drills into current task state independently of arrival and actor', function () {
+    $period = ['periode' => 'bulan', 'pada' => '2026-09-01'];
+    $old = arrived(['entered_at' => '2026-07-02', 'owner' => 'Sari', 'company' => 'Jaya']);
+    $old->followUps()->createMany([
+        ['scheduled_for' => '2026-09-01', 'via' => 'Telepon', 'done' => true, 'completed_at' => '2026-09-08 17:00:00', 'completed_by' => 'Ayu', 'outcome' => 'tertarik'],
+        ['scheduled_for' => '2026-09-08', 'via' => 'Email'],
+        ['scheduled_for' => '2026-09-09', 'via' => 'WhatsApp'],
+        ['scheduled_for' => '2026-09-10', 'via' => 'WhatsApp'],
+        ['scheduled_for' => '2026-08-09', 'via' => 'Telepon', 'done' => true],
+        ['scheduled_for' => '2026-08-10', 'via' => 'Telepon'],
+    ]);
+    $closed = arrived(['owner' => 'Sari', 'status' => Lead::CLOSED, 'channel' => 'web']);
+    $closed->followUps()->createMany([
+        ['scheduled_for' => '2026-09-02', 'via' => 'Telepon', 'done' => true],
+        ['scheduled_for' => '2026-09-03', 'via' => 'Email'],
+    ]);
+    $deleted = arrived(['owner' => 'Sari']);
+    $deleted->followUps()->create(['scheduled_for' => '2026-09-06', 'via' => 'Email']);
+    $deleted->delete();
+    arrived()->followUps()->create(['scheduled_for' => '2026-09-07', 'via' => 'Email']);
+
+    $this->get(route('report', $period))->assertInertia(fn ($page) => $page
+        ->has('timing.team.followUps', 2)
+        ->where('timing.team.followUps', function ($rows) {
+            $byOwner = collect($rows)->keyBy('name');
+
+            return $byOwner['Sari']['current'] === ['total' => 4, 'done' => 2, 'overdue' => 1, 'rate' => 50]
+                && $byOwner['Sari']['previous']['total'] === 1 && $byOwner['Sari']['previous']['rate'] === 100
+                && $byOwner['Belum ada PJ']['current']['overdue'] === 1;
+        }));
+    $query = $period + ['metrik' => 'leads', 'pj' => 'Sari'];
+    $this->getJson(route('report.details', $query + ['tindak_lanjut' => 'belum']))->assertOk()
+        ->assertJsonPath('selection', '1–9 September 2026')
+        ->assertJsonPath('count', 4)->assertJsonPath('total', 2)->assertJsonPath('tasks.rate', 50)
+        ->assertJsonPath('tasks.overdue', 1)->assertJsonPath('rows.0.status', 'Terlambat')
+        ->assertJsonPath('rows.1.status', 'Hari ini')->assertJsonPath('rows.1.id', $old->id);
+    $this->getJson(route('report.details', $query + ['tindak_lanjut' => 'terlambat']))->assertOk()
+        ->assertJsonPath('total', 1)->assertJsonPath('rows.0.via', 'Email');
+    $done = $query + ['tindak_lanjut' => 'selesai', 'channel' => 'instagram', 'layanan' => 'PPh Badan'];
+    $this->getJson(route('report.details', $done))->assertOk()
+        ->assertJsonPath('tasks.rate', 33.33)->assertJsonPath('total', 1)
+        ->assertJsonPath('rows.0.completed', '2026-09-09')->assertJsonPath('rows.0.actor', 'Ayu');
+    $this->getJson(route('report.details', $query + ['tindak_lanjut' => 'semua', 'geser' => -1]))->assertOk()
+        ->assertJsonPath('selection', '1–9 Agustus 2026')->assertJsonPath('rows.0.completed', null)
+        ->assertJsonPath('count', 1)->assertJsonPath('tasks.rate', 100);
+    $this->getJson(route('report.details', ['pj' => 'Belum ada PJ', 'tindak_lanjut' => 'terlambat'] + $query))->assertOk()
+        ->assertJsonPath('total', 1)->assertJsonPath('tasks.rate', 0)->assertJsonPath('rows.0.owner', 'Belum ada PJ');
+    $csv = $this->get(route('report.export', $done + ['part' => 'lead']))->assertOk()->streamedContent();
+    expect($csv)->toContain('Diselesaikan oleh', 'Jaya', 'Sari', 'Ayu', 'Tertarik', '2026-09-09')
+        ->not->toContain('WhatsApp', 'Email', 'Estimasi');
+});
+
+it('rejects unrelated report dimensions and offsets for team drill-downs', function () {
+    foreach ([['geser' => -2], ['hasil' => 'belum'], ['tindak_lanjut' => 'invalid'], ['metrik' => 'signed'], ['durasi' => 'closing'], ['jalur' => 'aktif', 'tahap' => 'lead']] as $bad) {
+        $this->getJson(route('report.details', $bad + ['metrik' => 'leads', 'tindak_lanjut' => 'semua']))->assertUnprocessable();
+    }
+    foreach ([['geser' => -2], ['metrik' => 'leads'], ['performa_channel' => 1], ['kohor' => 30], ['performa_pj' => 2]] as $bad) {
+        $this->getJson(route('report.details', $bad + ['metrik' => 'conversion', 'performa_pj' => 1]))->assertUnprocessable();
+    }
+});
+
+it('counts lost arrivals once, including later closures, with the same observation time in both periods', function () {
+    $period = ['periode' => 'bulan', 'pada' => '2026-08-01'];
+    $closed = ['status' => Lead::CLOSED, 'entered_at' => '2026-08-31', 'closed_at' => '2026-09-09', 'closed_reason' => 'ditolak'];
+    $lost = arrived(['owner' => 'Sari', 'company' => 'Cendana', 'stage' => 'proposal'] + $closed);
+    $lost->stageEvents()->createMany([
+        ['stage' => 'kontak', 'entered_at' => '2026-08-31'],
+        ['stage' => 'proposal', 'entered_at' => '2026-09-04'],
+    ]);
+    arrived(['owner' => 'Bayu', 'value' => 3_000_000] + $closed);
+    arrived(['closed_reason' => 'hilang_kontak', 'value' => 2_000_000] + $closed);
+    arrived(['entered_at' => '2026-08-01', 'value' => 500_000_000]);
+    arrived($closed)->delete();
+    arrived(['entered_at' => '2026-07-31', 'closed_at' => '2026-08-09', 'closed_reason' => 'belum_butuh'] + $closed);
+    arrived(['entered_at' => '2026-07-30', 'closed_at' => '2026-08-10'] + $closed);
+    arrived(['entered_at' => '2026-05-01'] + $closed);
+
+    $this->get(route('report', $period))->assertInertia(fn ($page) => $page
+        ->where('timing.losses.current', ['leads' => 4, 'count' => 3, 'rate' => 75, 'value' => 15_000_000])
+        ->where('timing.losses.previous', ['leads' => 2, 'count' => 1, 'rate' => 50, 'value' => 10_000_000])
+        ->has('timing.losses.reasons', 3)
+        ->where('timing.losses.reasons.0.key', 'ditolak')
+        ->where('timing.losses.reasons.0.current', ['count' => 2, 'value' => 13_000_000])
+        ->where('timing.losses.reasons.0.previous.count', 0)
+        ->where('timing.losses.reasons.2.label', 'Belum butuh sekarang')
+        ->where('timing.losses.reasons.2.current.count', 0)
+        ->where('timing.losses.reasons.2.previous.count', 1));
+    $query = $period + ['metrik' => 'leads'];
+    $this->getJson(route('report.details', $query + ['alasan' => 'semua']))->assertOk()
+        ->assertJsonPath('total', 3)->assertJsonPath('value', 15_000_000);
+    $this->getJson(route('report.details', $query + ['alasan' => 'semua', 'geser' => -1]))->assertOk()
+        ->assertJsonPath('total', 1)->assertJsonPath('until', '2026-08-09')->assertJsonPath('rows.0.reason', 'Belum butuh sekarang');
+    $filter = $query + ['alasan' => 'ditolak', 'channel' => 'instagram', 'pj' => 'Sari', 'layanan' => 'PPh Badan'];
+    $this->getJson(route('report.details', $filter))->assertOk()->assertJsonPath('total', 1)
+        ->assertJsonPath('value', 10_000_000)->assertJsonPath('rows.0.id', $lost->id)
+        ->assertJsonPath('rows.0.closed', '2026-09-09')->assertJsonPath('rows.0.reason', 'Ditolak');
+    $csv = $this->get(route('report.export', $filter + ['part' => 'lead']))->assertOk()->streamedContent();
+    expect($csv)->toContain('Tanggal ditutup', 'Alasan tidak lanjut', 'Cendana', '2026-09-09', 'Ditolak', '10000000')
+        ->not->toContain('Bayu', 'Hilang kontak', 'Durasi');
+});
+
+it('keeps undated and uncategorized closures, excluding reopened leads and unelapsed dates', function () {
+    $period = ['periode' => 'bulan', 'pada' => '2026-09-01'];
+    $closed = ['status' => Lead::CLOSED, 'value' => 0];
+    arrived($closed);
+    arrived(['closed_reason' => 'lama', 'closed_at' => '2026-09-08'] + $closed);
+    $lead = arrived(['closed_reason' => 'ditolak', 'closed_at' => '2026-09-08'] + $closed);
+    $lead->update(['status' => Lead::ACTIVE, 'closed_at' => null, 'closed_reason' => null]);
+    arrived(['entered_at' => '2026-09-10'] + $closed);
+    arrived(['entered_at' => '2026-08-09', 'closed_at' => '2026-08-10'] + $closed);
+    arrived(['entered_at' => '2026-08-10'] + $closed);
+
+    $this->get(route('report', $period))->assertInertia(fn ($page) => $page
+        ->where('timing.losses.current', ['leads' => 3, 'count' => 2, 'rate' => 66.67, 'value' => 0])
+        ->where('timing.losses.previous', ['leads' => 1, 'count' => 0, 'rate' => 0, 'value' => 0])
+        ->has('timing.losses.reasons', 2));
+    foreach (['tanpa' => 'Tanpa alasan', 'lainnya' => 'Alasan lain'] as $reason => $label) {
+        $this->getJson(route('report.details', $period + ['metrik' => 'leads', 'alasan' => $reason]))
+            ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('rows.0.reason', $label);
+    }
+    $this->get(route('report', ['periode' => 'bulan', 'pada' => '2026-03-01']))->assertInertia(fn ($page) => $page
+        ->where('timing.losses.current.rate', null)->where('timing.losses.reasons', []));
+    $this->get(route('report', ['jenis' => 'konten']))->assertInertia(fn ($page) => $page->missing('timing'));
+});
+
+it('restricts loss details to two lead cohorts with a known reason and compatible filters', function () {
+    foreach ([['alasan' => 'unknown'], ['geser' => -2], ['metrik' => 'signed'], ['jenis' => 'konten', 'metrik' => 'planned'],
+        ['durasi' => 'closing'], ['tindak_lanjut' => 'semua'], ['hasil' => 'belum'], ['berhenti' => 1], ['tahap' => 'lead'],
+        ['awal' => '2026-09-01', 'akhir' => '2026-09-05']] as $bad) {
+        $this->getJson(route('report.details', $bad + ['metrik' => 'leads', 'alasan' => 'semua']))->assertUnprocessable();
+    }
+});
+
+it('attributes a loss once at its final stage and divides by distinct leads reaching each stage', function () {
+    $period = ['periode' => 'bulan', 'pada' => '2026-09-01'];
+    $closed = ['status' => Lead::CLOSED, 'closed_at' => '2026-09-09', 'closed_reason' => 'ditolak'];
+    $back = arrived(['company' => 'Kembali', 'stage' => 'kontak', 'stage_changed_at' => '2026-09-08'] + $closed);
+    $back->stageEvents()->createMany([
+        ['stage' => 'kontak', 'entered_at' => '2026-09-05'],
+        ['stage' => 'proposal', 'entered_at' => '2026-09-06'],
+        ['stage' => 'proposal', 'entered_at' => '2026-09-07'],
+        ['stage' => 'kontak', 'entered_at' => '2026-09-08'],
+    ]);
+    arrived(['stage' => 'proposal', 'company' => 'Terhenti', 'value' => 12_000_000] + $closed);
+    arrived(['stage' => 'deal']);
+    arrived(['stage' => 'lead']);
+    arrived(['stage' => 'proposal'] + $closed)->delete();
+    $prior = arrived(['stage' => 'proposal', 'entered_at' => '2026-08-01', 'stage_changed_at' => '2026-08-10', 'closed_at' => '2026-08-11'] + $closed);
+    $prior->stageEvents()->createMany([
+        ['stage' => 'kontak', 'entered_at' => '2026-08-06'],
+        ['stage' => 'proposal', 'entered_at' => '2026-08-10'],
+    ]);
+
+    $this->get(route('report', $period))->assertInertia(fn ($page) => $page
+        ->where('timing.losses.current.count', 2)
+        ->where('timing.losses.groups.tahap', function ($rows) {
+            $stages = collect($rows)->keyBy('key');
+
+            return $stages['lead']['current']['leads'] === 4 && $stages['lead']['current']['count'] === 0
+                && $stages['kontak']['current']['count'] === 1 && $stages['kontak']['current']['leads'] === 3
+                && $stages['kontak']['previous']['leads'] === 1 && $stages['kontak']['previous']['count'] === 0
+                && $stages['proposal']['previous'] === null
+                && $stages['proposal']['current'] === ['leads' => 3, 'count' => 1, 'value' => 12_000_000, 'rate' => 33.33]
+                && $stages['deal']['current']['count'] === 0;
+        }));
+    $query = $period + ['metrik' => 'leads', 'alasan' => 'semua', 'titik' => 'tahap', 'kelompok' => 'proposal'];
+    $this->getJson(route('report.details', $query))->assertOk()->assertJsonPath('total', 1)
+        ->assertJsonPath('rows.0.name', 'PT Terhenti')->assertJsonPath('value', 12_000_000);
+    $this->getJson(route('report.details', $query + ['geser' => -1]))->assertOk()->assertJsonPath('total', 0);
+    $csv = $this->get(route('report.export', $query + ['part' => 'lead']))->assertOk()->streamedContent();
+    expect($csv)->toContain('Terhenti', 'Proposal', 'Ditolak')->not->toContain('Kembali');
+});
+
+it('compares channel, owner and main service loss rates with filtered details and exports', function () {
+    $closed = ['status' => Lead::CLOSED, 'closed_at' => '2026-09-08', 'closed_reason' => 'hilang_kontak'];
+    arrived(['company' => 'Bersama', 'owner' => 'Sari', 'service_choices' => ['Pajak' => ['PPN', 'PPh Badan'], 'Legal' => ['Pendirian PT']]] + $closed);
+    arrived(['company' => 'Warisan', 'owner' => 'Sari', 'service' => 'PPh Badan', 'channel' => 'web', 'value' => 2_000_000] + $closed);
+    arrived(['owner' => 'Sari', 'service' => 'PPN']);
+    arrived(['company' => 'Mandiri', 'service' => 'Layanan lama'] + $closed);
+    arrived(['company' => 'Dahulu', 'owner' => 'Dewi', 'entered_at' => '2026-08-31', 'closed_at' => '2026-08-31', 'channel' => 'linkedin'] + $closed);
+
+    $this->get(route('report'))->assertInertia(fn ($page) => $page
+        ->where('timing.losses.current.count', 3)
+        ->where('timing.losses.groups.channel', function ($rows) {
+            $channels = collect($rows)->keyBy('key');
+
+            return $channels['instagram']['current']['rate'] === 66.67 && $channels['web']['current']['rate'] === 100
+                && $channels['linkedin']['current'] === null && $channels['linkedin']['previous']['rate'] === 100;
+        })
+        ->where('timing.losses.groups.pj', function ($rows) {
+            $owners = collect($rows)->keyBy('key');
+
+            return $owners['Sari']['current']['rate'] === 66.67 && $owners['Belum ada PJ']['current']['count'] === 1
+                && $owners['Dewi']['current'] === null;
+        })
+        ->has('timing.losses.groups.layanan', 3)
+        ->where('timing.losses.groups.layanan', function ($rows) {
+            $services = collect($rows)->keyBy('key');
+
+            return $services['Pajak']['current'] === ['leads' => 3, 'count' => 2, 'value' => 12_000_000, 'rate' => 66.67]
+                && $services['Legal']['current']['count'] === 1 && $services['Layanan lama']['current']['count'] === 1;
+        }));
+    $query = ['metrik' => 'leads', 'alasan' => 'semua'];
+    foreach ([['channel', 'instagram', 2], ['pj', 'Sari', 2], ['pj', 'Belum ada PJ', 1], ['layanan', 'Pajak', 2], ['layanan', 'Legal', 1], ['layanan', 'Layanan lama', 1]] as [$dimension,$group,$count]) {
+        $this->getJson(route('report.details', $query + ['titik' => $dimension, 'kelompok' => $group]))->assertOk()->assertJsonPath('total', $count);
+    }
+    $this->getJson(route('report.details', $query + ['titik' => 'pj', 'kelompok' => 'Dewi', 'geser' => -1]))
+        ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('rows.0.name', 'PT Dahulu');
+    $csv = $this->get(route('report.export', $query + ['part' => 'lead', 'titik' => 'layanan', 'kelompok' => 'Pajak', 'channel' => 'web']))->assertOk()->streamedContent();
+    expect($csv)->toContain('Warisan', '2000000')->not->toContain('Mandiri', 'Bersama', 'Dahulu');
+});
+
+it('rejects loss groups without a matching dimension and loss report', function () {
+    foreach ([['titik' => 'pj'], ['kelompok' => 'Sari'], ['titik' => 'unknown', 'kelompok' => 'Sari'],
+        ['titik' => 'channel', 'kelompok' => 'web', 'alasan' => 'ditolak'], ['titik' => 'pj', 'kelompok' => ['Sari']]] as $bad) {
+        $this->getJson(route('report.details', $bad + ['metrik' => 'leads', 'alasan' => 'semua']))->assertUnprocessable();
+    }
+    $this->getJson(route('report.details', ['metrik' => 'leads', 'titik' => 'pj', 'kelompok' => 'Sari']))->assertUnprocessable();
+});
+
 it('separates the furthest stage reached from current stalls and closed leads in one arrival cohort', function () {
     $dates = ['entered_at' => '2026-09-01', 'stage_changed_at' => '2026-09-01'];
     $back = arrived(['stage' => 'kontak', 'owner' => 'Ana', 'company' => 'Kembali'] + $dates);
@@ -788,4 +1272,69 @@ it('uses leap years and never extends a short comparison month with artificial z
     $this->get(route('report', ['periode' => 'bulan', 'pada' => '2024-03-01']))->assertInertia(fn ($page) => $page
         ->has('targets.chart.leads.current', 31)
         ->has('targets.chart.leads.previous', 29));
+});
+
+it('groups only currently postponed arrivals using the WITA calendar even for a past report', function () {
+    Carbon::setTestNow(Carbon::parse('2026-09-08 16:01:00 UTC'));
+    $period = ['dari' => '2026-08-22', 'sampai' => '2026-08-31'];
+    $closed = ['entered_at' => '2026-08-31', 'status' => Lead::CLOSED, 'closed_at' => '2026-09-06', 'closed_reason' => 'belum_butuh'];
+    $today = arrived(['revisit_on' => '2026-09-09'] + $closed);
+    $late = arrived(['revisit_on' => '2026-09-07', 'value' => 4_000_000] + $closed);
+    $next = arrived(['revisit_on' => '2026-09-10', 'value' => 0] + $closed);
+    $missing = arrived(['closed_at' => null] + $closed);
+    foreach (['ditolak', 'hilang_kontak', 'lainnya', null] as $other) {
+        arrived(['closed_reason' => $other, 'revisit_on' => '2026-09-08'] + $closed);
+    }
+    arrived(['entered_at' => '2026-08-21'] + $closed);
+    arrived(['status' => Lead::ACTIVE] + $closed);
+    arrived(['closed_at' => '2026-09-10'] + $closed);
+    arrived($closed)->delete();
+
+    $this->get(route('report', $period))->assertInertia(fn ($page) => $page
+        ->where('timing.losses.current.count', 8)
+        ->where('timing.losses.recovery.jatuh-tempo', ['count' => 2, 'value' => 14_000_000])
+        ->where('timing.losses.recovery.terjadwal', ['count' => 1, 'value' => 0])
+        ->where('timing.losses.recovery.tanpa-jadwal', ['count' => 1, 'value' => 10_000_000]));
+
+    $query = $period + ['metrik' => 'leads', 'alasan' => 'belum_butuh'];
+    foreach (['jatuh-tempo' => [$late, $today], 'terjadwal' => [$next], 'tanpa-jadwal' => [$missing],
+        'semua' => [$late, $today, $next, $missing]] as $group => $expected) {
+        $rows = $this->getJson(route('report.details', $query + ['kembali' => $group]))->assertOk()
+            ->assertJsonPath('until', '2026-09-09')->assertJsonPath('total', count($expected))->json('rows');
+        expect(array_column($rows, 'id'))->toBe(array_column($expected, 'id'));
+    }
+
+    $this->delete(route('leads.closure.destroy', $today))->assertRedirect();
+    $this->getJson(route('report.details', $query + ['kembali' => 'jatuh-tempo']))->assertJsonPath('total', 1);
+    $this->get(route('report', $period))->assertInertia(fn ($page) => $page->where('timing.losses.recovery.jatuh-tempo.count', 1));
+});
+
+it('keeps schedule dates, filtered rows and recovery exports in sync across pages', function () {
+    $closed = ['status' => Lead::CLOSED, 'closed_at' => '2026-09-06', 'closed_reason' => 'belum_butuh', 'revisit_on' => '2026-09-08'];
+    foreach (range(1, 21) as $i) {
+        arrived(['company' => "Kantor $i", 'value' => $i, 'owner' => 'Sari'] + $closed);
+    }
+    arrived(['company' => 'Terlambat', 'owner' => 'Lina'] + $closed);
+    arrived(['company' => 'Nanti', 'owner' => 'Sari', 'revisit_on' => '2026-09-11'] + $closed);
+    $query = ['metrik' => 'leads', 'alasan' => 'belum_butuh', 'kembali' => 'jatuh-tempo',
+        'pj' => 'Sari', 'channel' => 'instagram', 'layanan' => 'PPh Badan', 'page' => 2];
+
+    $this->getJson(route('report.details', $query))->assertOk()->assertJsonPath('total', 21)
+        ->assertJsonPath('value', 231)->assertJsonCount(1, 'rows')->assertJsonPath('rows.0.name', 'PT Kantor 1')
+        ->assertJsonPath('rows.0.lastContact', '2026-09-05')->assertJsonPath('rows.0.revisitOn', '2026-09-08')
+        ->assertJsonPath('rows.0.recovery', 'jatuh-tempo');
+    $csv = $this->get(route('report.export', $query + ['part' => 'lead']))->assertOk()->streamedContent();
+    expect($csv)->toContain('Kontak terakhir', 'Hubungi kembali', 'Status jadwal', 'Sudah waktunya', '2026-09-08', 'Kantor 21')
+        ->not->toContain('Terlambat', 'Nanti');
+    expect(substr_count($csv, 'PT Kantor '))->toBe(21);
+});
+
+it('rejects inconsistent recovery filters, including comparisons that would imply a historical schedule', function () {
+    $base = ['metrik' => 'leads', 'kembali' => 'semua'];
+    $this->getJson(route('report.details', $base))->assertUnprocessable();
+    foreach ([['kembali' => 'invalid'], ['alasan' => 'semua'], ['alasan' => 'hilang_kontak'], ['geser' => -1],
+        ['metrik' => 'signed'], ['jenis' => 'konten'], ['titik' => 'pj', 'kelompok' => 'Sari'], ['hasil' => 'belum']] as $bad) {
+        $this->getJson(route('report.details', $bad + $base + ['alasan' => 'belum_butuh']))->assertUnprocessable();
+    }
+    $this->getJson(route('report.export', $base + ['part' => 'lead', 'alasan' => 'ditolak']))->assertUnprocessable();
 });

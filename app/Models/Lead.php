@@ -7,6 +7,7 @@ use App\Models\Concerns\RecordsActivity;
 use App\Support\DayAgenda;
 use App\Support\LeadIdentity;
 use App\Support\Pipeline;
+use App\Support\ReportRecoveryPriority;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -98,12 +99,16 @@ class Lead extends Model
          | old values in getOriginal(), which is what makes the comparison.
          */
         static::created(function (Lead $lead) {
+            if ($lead->isClosed()) {
+                LeadRecoveryEvent::closed($lead);
+            }
             if ($lead->isSigned()) {
                 Handoff::follow($lead);
             }
         });
 
         static::updated(function (Lead $lead) {
+            LeadRecoveryEvent::changed($lead);
             $was = $lead->getOriginal('status') !== self::CLOSED
                 && in_array($lead->getOriginal('stage'), self::SIGNED, true);
 
@@ -127,6 +132,18 @@ class Lead extends Model
     public function stageEvents(): HasMany
     {
         return $this->hasMany(LeadStageEvent::class)->orderBy('entered_at')->orderBy('id');
+    }
+
+    /** @return HasMany<LeadRecoveryEvent, $this> */
+    public function recoveryEvents(): HasMany
+    {
+        return $this->hasMany(LeadRecoveryEvent::class);
+    }
+
+    /** @return HasOne<LeadRecoveryEvent, $this> */
+    public function latestRecoveryEvent(): HasOne
+    {
+        return $this->hasOne(LeadRecoveryEvent::class)->latestOfMany();
     }
 
     /** @return HasMany<LeadNote, $this> */
@@ -279,6 +296,23 @@ class Lead extends Model
         return ! $this->isClosed() && $this->stalled_at->startOfDay()->lt(DayAgenda::today());
     }
 
+    /** All scheduling paths lock the parent before checking for pending work. */
+    public function scheduleFollowUp(string $day, string $via, string $note, string $field): void
+    {
+        $pending = $this->followUps()->where('done', false)
+            ->whereDate('scheduled_for', $day)->where('via', $via);
+        if ($pending->exists()) {
+            throw ValidationException::withMessages([
+                $field => 'Sudah ada follow-up lewat cara yang sama pada tanggal ini. Pilih tanggal atau cara lain.',
+            ]);
+        }
+        $this->followUps()->create([
+            'scheduled_for' => $day,
+            'via' => $via,
+            'note' => $note,
+        ]);
+    }
+
     public function closeWithReason(string $reason, ?string $note, ?string $revisitOn): void
     {
         $this->update([
@@ -296,8 +330,10 @@ class Lead extends Model
      */
     public function scopeDueForRevisit(Builder $query): Builder
     {
-        return $query->closed()->where('closed_reason', 'belum_butuh')
-            ->whereDate('revisit_on', '<=', DayAgenda::today());
+        $today = DayAgenda::today();
+
+        return $query->closed()->whereDate('revisit_on', '<=', $today)
+            ->whereIn('leads.id', ReportRecoveryPriority::pending($today)->select('leads.id'));
     }
 
     /**

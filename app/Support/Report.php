@@ -227,6 +227,41 @@ class Report
     }
 
     /**
+     * Follow the arrival cohort, including leads from earlier publications.
+     * A calendar ID is the only attribution evidence. Free text can be
+     * ambiguous and a piece published on several channels still counts once.
+     *
+     * @return list<array{id: int|null, title: string|null, scheduled: string|null, leads: int, converted: int, conversion: float|null, value: int}>
+     */
+    public function contentContributions(): array
+    {
+        $groups = ReportMetrics::withFirstSigning($this)
+            ->whereBetween('leads.entered_at', [$this->start, $this->end])
+            ->leftJoin('contents as origin', 'origin.id', '=', 'leads.content_id')
+            ->groupBy('origin.id', 'origin.title', 'origin.scheduled_for')
+            ->select(['origin.id', 'origin.title', 'origin.scheduled_for'])
+            ->selectRaw('count(*) as arrivals, count(first_visit) as converted')
+            ->selectRaw('sum(case when first_visit is not null then leads.value else 0 end) as estimate')
+            ->orderByDesc('converted')->orderByDesc('arrivals')->orderBy('origin.id')
+            ->toBase()->get();
+
+        $rows = [];
+        foreach ($groups as $group) {
+            $rows[] = [
+                'id' => $group->id === null ? null : (int) $group->id,
+                'title' => $group->title,
+                'scheduled' => $group->scheduled_for ? Carbon::parse($group->scheduled_for)->toDateString() : null,
+                'leads' => (int) $group->arrivals,
+                'converted' => (int) $group->converted,
+                'conversion' => ReportMetrics::conversionRate((int) $group->converted, (int) $group->arrivals),
+                'value' => (int) $group->estimate,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
      * Where the period's leads came from, and what they were worth.
      *
      * @return list<array{key: string, label: string, leads: int, value: int, clients: int, conversion: float|null, previousLeads: int, previousConversion: float|null}>

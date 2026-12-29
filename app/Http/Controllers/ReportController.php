@@ -7,8 +7,16 @@ use App\Support\LeadsReport;
 use App\Support\Pipeline;
 use App\Support\Report;
 use App\Support\ReportDetails;
+use App\Support\ReportLosses;
+use App\Support\ReportLossGroups;
 use App\Support\ReportMetrics;
+use App\Support\ReportRecovery;
+use App\Support\ReportRecoveryActivity;
+use App\Support\ReportRecoveryPerformance;
+use App\Support\ReportRecoveryPriority;
+use App\Support\ReportRecoveryTiming;
 use App\Support\ReportTargets;
+use App\Support\ReportTiming;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -44,6 +52,7 @@ class ReportController extends Controller
             'kind' => $content ? 'konten' : 'leads',
             'today' => DayAgenda::today()->toDateString(),
             'period' => $report->toArray(),
+            'contributions' => $report->contentContributions(),
             'targets' => ReportTargets::forReport($report, $content, $metrics['trend']),
             'previous' => $report->previous()->toArray(),
             /* Each step is the query that opens the neighbouring period, so a
@@ -65,6 +74,7 @@ class ReportController extends Controller
                 'patterns' => $report->patterns(),
             ] : [
                 'sources' => $report->leadSources(),
+                'timing' => ReportTiming::forPeriod($report),
                 ...LeadsReport::between($report->start->toImmutable(), $report->end->toImmutable())->breakdown(),
             ]),
             'generatedAt' => Report::shortDate(DayAgenda::today()),
@@ -109,6 +119,10 @@ class ReportController extends Controller
 
     private function detailQuery(Request $request, bool $content): ReportDetails
     {
+        $activityRules = [
+            $content || $request->query('metrik') !== 'leads' ? 'prohibited' : 'sometimes',
+            'string', 'prohibits:prioritas,pemulihan,alasan,kembali,tindak_lanjut,durasi,awal,akhir,tahap,jalur,aktif,berhenti,hasil',
+        ];
         $filters = $request->validate([
             'jenis' => ['sometimes', $content ? 'in:konten' : 'in:leads'],
             'metrik' => ['required', 'string', Rule::in(ReportMetrics::keys($content))],
@@ -119,6 +133,82 @@ class ReportController extends Controller
             'pj' => ['sometimes', 'string', 'max:255'],
             'layanan' => [$content ? 'prohibited' : 'sometimes', 'string', 'max:255'],
             'hasil' => [$content ? 'prohibited' : 'sometimes', 'in:semua,berhasil,belum'],
+            'performa_channel' => [
+                $content || $request->query('metrik') !== 'conversion' ? 'prohibited' : 'sometimes',
+                'string', 'in:1', 'prohibits:kohor,asal_konten,awal,akhir,tahap,jalur,aktif,berhenti',
+            ],
+            'performa_pj' => [
+                $content || $request->query('metrik') !== 'conversion' ? 'prohibited' : 'sometimes',
+                'string', 'in:1', 'prohibits:performa_channel,kohor,asal_konten,awal,akhir,tahap,jalur,aktif,berhenti',
+            ],
+            'alasan' => [
+                $content || $request->query('metrik') !== 'leads' ? 'prohibited' : 'sometimes',
+                'string', Rule::in(['semua', ...array_keys(ReportLosses::labels())]),
+                'prohibits:tindak_lanjut,durasi,awal,akhir,tahap,jalur,aktif,berhenti,hasil',
+            ],
+            'hasil_kontak' => [
+                ...$activityRules, 'prohibits:kepatuhan', Rule::in(['semua', ...array_keys(ReportRecoveryActivity::outcomes())]),
+            ],
+            'kepatuhan' => [...$activityRules, Rule::in(['semua', ...array_keys(ReportRecoveryActivity::COMPLIANCE)])],
+            'pj_aktivitas' => [
+                'sometimes', 'required', 'string', 'max:255',
+                'prohibits:pj,pj_pemulihan,hari_pemulihan,durasi_pemulihan',
+                Rule::prohibitedIf(! $request->filled('kepatuhan') && ! $request->filled('hasil_kontak')
+                    && $request->query('pemulihan') !== 'peluang'),
+            ],
+            'prioritas' => [
+                $content || $request->query('metrik') !== 'leads' ? 'prohibited' : 'sometimes',
+                'string', Rule::in(['semua', ...array_keys(ReportRecoveryPriority::LABELS)]),
+                'prohibits:geser,alasan,kembali,pemulihan,tindak_lanjut,durasi,awal,akhir,tahap,jalur,aktif,berhenti,hasil',
+            ],
+            'cakupan_prioritas' => ['sometimes', 'in:periode', Rule::prohibitedIf(! $request->filled('prioritas'))],
+            'urut_prioritas' => ['sometimes', 'in:nilai', Rule::prohibitedIf(! $request->filled('prioritas'))],
+            'pj_pemulihan' => [
+                'sometimes', 'required', 'string', 'max:255', 'prohibits:pj',
+                Rule::prohibitedIf(! $request->filled('pemulihan')),
+            ],
+            'durasi_pemulihan' => [
+                'sometimes', 'required', 'string', 'in:1', 'prohibits:pj_pemulihan',
+                Rule::prohibitedIf(! in_array($request->query('pemulihan'), array_keys(ReportRecoveryTiming::MILESTONES), true)),
+            ],
+            'hari_pemulihan' => [
+                'sometimes', 'required', 'string', Rule::in(ReportTiming::HORIZONS), 'prohibits:pj_pemulihan',
+                Rule::prohibitedIf($request->query('pemulihan') !== 'peluang'),
+            ],
+            'pemulihan' => [
+                $content || $request->query('metrik') !== 'leads' ? 'prohibited' : 'sometimes',
+                'string', Rule::in(ReportRecoveryPerformance::FILTERS),
+                'prohibits:alasan,kembali,kelompok,titik,tindak_lanjut,durasi,awal,akhir,tahap,jalur,aktif,berhenti',
+                Rule::prohibitedIf($request->has('hasil') && ! $request->filled('hari_pemulihan')),
+            ],
+            'kembali' => [
+                'sometimes', 'required', 'string', Rule::in(['semua', ...array_keys(ReportRecovery::LABELS)]),
+                'prohibited_unless:alasan,belum_butuh',
+            ],
+            'titik' => [
+                'required_with:kelompok', 'string', Rule::in(ReportLossGroups::DIMENSIONS),
+                'prohibited_unless:alasan,semua',
+            ],
+            'kelompok' => [
+                'required_with:titik', 'string', 'max:255', 'prohibited_unless:alasan,semua',
+            ],
+            'tindak_lanjut' => [
+                $content || $request->query('metrik') !== 'leads' ? 'prohibited' : 'sometimes',
+                'string', 'in:semua,selesai,belum,terlambat', 'prohibits:durasi,awal,akhir,tahap,jalur,aktif,berhenti,hasil',
+            ],
+            'kohor' => [
+                $content || $request->query('metrik') !== 'conversion' ? 'prohibited' : 'sometimes',
+                'string', Rule::in(ReportTiming::HORIZONS),
+                'prohibits:asal_konten,awal,akhir,tahap,jalur,aktif,berhenti',
+            ],
+            'durasi' => [
+                $content || $request->query('metrik') !== 'leads' ? 'prohibited' : 'sometimes',
+                'string', Rule::in(array_keys(ReportTiming::measures())),
+                'prohibits:awal,akhir,tahap,jalur,aktif,berhenti,hasil',
+            ],
+            'asal_konten' => $content || $request->query('metrik') !== 'conversion'
+                ? ['prohibited']
+                : ['sometimes', 'required', 'string', 'regex:/^(tanpa|[1-9][0-9]{0,17})$/D'],
             'tahap' => [
                 $content ? 'prohibited' : 'required_with:jalur', 'string',
                 Rule::in($request->query('jalur') === 'belum' ? array_slice(Pipeline::keys(), 0, -1) : Pipeline::keys()),
@@ -131,11 +221,37 @@ class ReportController extends Controller
             'aktif' => [$content ? 'prohibited' : 'sometimes', 'in:1'],
             'page' => ['sometimes', 'integer', 'between:1,1000000'],
         ]);
-        $period = $this->asked($request)->shifted((int) ($filters['geser'] ?? 0));
+        // The conversion column uses the same first-closure attribution as the funnel.
+        if (isset($filters['pj_aktivitas'], $filters['pemulihan'])) {
+            $filters['pj_pemulihan'] = $filters['pj_aktivitas'];
+        }
+        $base = $this->asked($request);
+        $shift = (int) ($filters['geser'] ?? 0);
+        abort_if(isset($filters['kembali']) && $shift !== 0, 422);
+        $period = $base->shifted($shift);
         $selection = isset($filters['awal']) ? Report::between($filters['awal'], $filters['akhir']) : $period;
         abort_if($selection->start->lt($period->start) || $selection->end->gt($period->end), 422);
 
-        return new ReportDetails($period, $selection, $content, $filters);
+        $until = isset($filters['prioritas']) ? DayAgenda::today() : null;
+        $compared = ['durasi', 'performa_channel', 'performa_pj', 'tindak_lanjut', 'alasan', 'pemulihan', 'hasil_kontak', 'kepatuhan'];
+        if (array_intersect($compared, array_keys($filters))) {
+            abort_if($shift < -1, 422);
+            $today = DayAgenda::today();
+            $until = $shift === 0 ? $today : ReportTiming::previousCutoff($base, $today);
+            if (isset($filters['hari_pemulihan'])) {
+                abort_unless(ReportRecoveryPerformance::mature($period, $until, (int) $filters['hari_pemulihan']), 422);
+            }
+        } elseif (isset($filters['kohor'])) {
+            $until = DayAgenda::today();
+            abort_unless(ReportTiming::mature($period, $until, (int) $filters['kohor']), 422);
+        }
+
+        $byActivity = isset($filters['tindak_lanjut']) || isset($filters['hasil_kontak']) || isset($filters['kepatuhan']);
+        if ($byActivity && $until && $until->gte($period->start) && $until->lt($period->end->copy()->startOfDay())) {
+            $selection = Report::between($period->start->toDateString(), $until->toDateString());
+        }
+
+        return new ReportDetails($period, $selection, $content, $filters, $until);
     }
 
     /**
@@ -152,7 +268,19 @@ class ReportController extends Controller
         if ($request->has('metrik')) {
             $details = $this->detailQuery($request, $part === 'konten');
             $rows = $details->csv();
-            $name = 'kisantra-'.$request->query('metrik').'-'.$details->selection->slug().'.csv';
+            $metric = match (true) {
+                $request->has('tindak_lanjut') => 'follow-up',
+                $request->has('hasil_kontak') => 'kontak-recovery',
+                $request->has('kepatuhan') => 'kepatuhan-recovery',
+                $request->has('prioritas') => 'prioritas-recovery',
+                $request->has('pemulihan') => 'hasil-recovery',
+                $request->has('kembali') => 'hubungi-kembali',
+                $request->has('alasan') => 'tidak-lanjut',
+                default => $request->query('metrik'),
+            };
+            $scope = $request->has('prioritas') && ! $request->has('cakupan_prioritas')
+                ? 'semua-periode-'.DayAgenda::today()->toDateString() : $details->selection->slug();
+            $name = 'kisantra-'.$metric.'-'.$scope.'.csv';
         } else {
             $report = $this->asked($request);
             $rows = $part === 'konten' ? $report->contentRows() : $report->leadRows();

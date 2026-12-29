@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Notifications\FollowUpReminder;
 use App\Support\DayAgenda;
 use App\Support\ReminderDelivery;
+use App\Support\ReportRecoveryPriority;
 use App\Support\RolePermissions;
 use Illuminate\Console\Command;
 
@@ -63,17 +64,52 @@ class RemindFollowUps extends Command
                 ReminderDelivery::send($pending);
             });
 
-        Lead::dueForRevisit()->chunkById(200, function ($leads) use ($team) {
-            $pending = [];
-            foreach ($leads as $lead) {
-                if ($owner = $team->get($lead->owner_id)) {
-                    $notice = new FollowUpReminder($owner->id, "revisit/$lead->id/".$lead->revisit_on->toDateString(),
-                        $lead->id, 'Waktunya menghubungi kembali', $lead->displayName().' · Belum butuh sekarang');
-                    $pending[$notice->id] = [$owner, $notice];
+        ReportRecoveryPriority::pending($today)
+            ->where(fn ($q) => $q->where('leads.status', Lead::ACTIVE)
+                ->orWhereDate('leads.revisit_on', $upcoming)->orWhereDate('leads.revisit_on', '<=', $today))
+            ->select(['leads.id', 'leads.company', 'leads.entity', 'leads.owner', 'leads.owner_id',
+                'leads.status', 'leads.revisit_on', 'origin.id as cycle_id'])
+            ->chunkById(200, function ($leads) use ($team, $managers, $today, $late) {
+                $pending = [];
+                foreach ($leads as $lead) {
+                    $owner = $team->get($lead->owner_id);
+                    if (! $lead->isClosed()) {
+                        if ($owner) {
+                            $notice = new FollowUpReminder($owner->id, "reopened/$lead->id/".$lead->getAttribute('cycle_id'),
+                                $lead->id, 'Jadwalkan follow-up recovery', $lead->displayName().' · Kembali aktif tanpa follow-up');
+                            $pending[$notice->id] = [$owner, $notice];
+                        }
+
+                        continue;
+                    }
+
+                    $on = $lead->revisit_on;
+                    if ($on === null) {
+                        continue;
+                    }
+                    $date = $on->toDateString();
+                    $body = $lead->displayName().' · Belum butuh sekarang · '.$on->format('d/m/Y');
+                    $advance = $on->gt($today);
+                    $escalate = $on->lte($late);
+                    if ($owner && ! ($escalate && $managers->has($owner->id))) {
+                        // Preserve existing due-date receipts, including after scheduler downtime.
+                        $event = $advance ? "revisit-before/$lead->id/$date" : "revisit/$lead->id/$date";
+                        $notice = new FollowUpReminder($owner->id, $event, $lead->id,
+                            $advance ? 'Pengingat hubungi kembali' : 'Waktunya menghubungi kembali', $body);
+                        $pending[$notice->id] = [$owner, $notice];
+                    }
+
+                    if ($escalate) {
+                        $days = (int) $on->diffInDays($today);
+                        foreach ($managers as $manager) {
+                            $notice = new FollowUpReminder($manager->id, "revisit-late/$lead->id/$date", $lead->id,
+                                "Recovery terlambat $days hari", $body.' · PJ '.($lead->owner ?: 'belum ditentukan'));
+                            $pending[$notice->id] = [$manager, $notice];
+                        }
+                    }
                 }
-            }
-            ReminderDelivery::send($pending);
-        });
+                ReminderDelivery::send($pending);
+            }, 'leads.id', 'id');
 
         return self::SUCCESS;
     }

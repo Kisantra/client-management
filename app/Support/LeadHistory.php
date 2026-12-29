@@ -22,6 +22,7 @@ final class LeadHistory
     {
         $history = new self;
         $history->pipeline($lead);
+        $history->revisits($lead);
         $history->conversations($lead);
         foreach ($letters as $letter) {
             $history->letter($letter);
@@ -126,6 +127,18 @@ final class LeadHistory
         }
 
         return $closureLogged;
+    }
+
+    private function revisits(Lead $lead): void
+    {
+        $audit = RolePermissions::visible('activity');
+        foreach ($lead->recoveryEvents()->whereIn('kind', ['scheduled', 'contacted', 'attempted'])->orderBy('id')->get() as $event) {
+            $this->add('revisit', $event->id, $audit ? $event->created_at : null,
+                $event->description(), [
+                    ...($audit ? ['actor' => $event->actor] : []),
+                    ...($event->result_note !== null ? ['detail' => $event->result_note] : []),
+                ], $event->occurred_on?->toDateString());
+        }
     }
 
     private function conversations(Lead $lead): void

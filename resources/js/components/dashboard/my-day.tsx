@@ -6,6 +6,7 @@ import {
     ChevronRight,
     ClipboardList,
     ListChecks,
+    ListRestart,
     FileText,
     MessageCircle,
     Pencil,
@@ -18,6 +19,7 @@ import { ChannelMarks } from '@/components/content/channel-marks';
 import { WidgetHeading } from '@/components/dashboard/panel';
 import { FilterSelect } from '@/components/filter-select';
 import { FollowUpResultDialog } from '@/components/leads/followup-result-dialog';
+import { RecoveryAction } from '@/components/leads/recovery-form';
 import { ListPager } from '@/components/list-pager';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -38,6 +40,7 @@ const icons = {
     task: ClipboardList,
     content: FileText,
     followup: MessageCircle,
+    recovery: ListRestart,
 };
 const kindKeys = Object.keys(kinds) as TaskKind[];
 const tabs = Object.keys(tabNames) as AgendaTab[];
@@ -288,6 +291,7 @@ export function AgendaList({
         <>
             {/* The priority strip already carries today's unfiltered progress. */}
             {tab === 'today' &&
+                kind !== 'recovery' &&
                 count.today > 0 &&
                 (!compact || kind !== 'all') && (
                     <div className={cn('mb-1 pt-1', compact && 'mt-2')}>
@@ -330,6 +334,7 @@ export function AgendaList({
                             edit={() => onEdit(item)}
                             compact={compact}
                             tab={tab}
+                            today={agenda.today}
                         />
                     ))}
                 </ul>
@@ -337,16 +342,20 @@ export function AgendaList({
                 <div className="py-4">
                     <div className="rounded-lg bg-primary-soft px-4 py-5">
                         <p className="text-sm font-bold text-primary-deep">
-                            {emptyMessage[tab]}
+                            {kind === 'recovery' && tab === 'done'
+                                ? 'Pengingat yang ditangani keluar dari agenda.'
+                                : emptyMessage[tab]}
                         </p>
                         <p className="mt-1 text-[0.8438rem] leading-relaxed text-secondary-foreground">
-                            {tab === 'today' && pendingKinds.length > 0
-                                ? 'Mulai dari pekerjaan yang tertunda atau tambahkan tugas baru.'
-                                : kind !== 'all'
-                                  ? 'Pilih semua jenis untuk melihat pekerjaan lainnya.'
-                                  : scope === 'mine'
-                                    ? 'Pilih Tim untuk melihat agenda bersama.'
-                                    : 'Jadwal konten dan follow-up otomatis masuk ke agenda.'}
+                            {kind === 'recovery' && tab === 'done'
+                                ? 'Lihat riwayat kontak di detail lead.'
+                                : tab === 'today' && pendingKinds.length > 0
+                                  ? 'Mulai dari pekerjaan yang tertunda atau tambahkan tugas baru.'
+                                  : kind !== 'all'
+                                    ? 'Pilih semua jenis untuk melihat pekerjaan lainnya.'
+                                    : scope === 'mine'
+                                      ? 'Pilih Tim untuk melihat agenda bersama.'
+                                      : 'Jadwal konten dan follow-up otomatis masuk ke agenda.'}
                         </p>
                     </div>
                     {tab === 'today' && pendingKinds.length > 0 && (
@@ -382,14 +391,20 @@ export function AgendaList({
                                                             ? 'Konten belum tayang'
                                                             : key === 'followup'
                                                               ? 'Follow-up lead'
-                                                              : 'Tugas belum selesai'}
+                                                              : key ===
+                                                                  'recovery'
+                                                                ? 'Recovery lead'
+                                                                : 'Tugas belum selesai'}
                                                     </span>
                                                     <span className="mt-0.5 block text-xs text-muted-foreground">
                                                         {key === 'content'
                                                             ? 'Tinjau draft dan jadwal tayang'
                                                             : key === 'followup'
                                                               ? 'Lihat jadwal dan catatan follow-up'
-                                                              : 'Periksa tenggat sebelumnya'}
+                                                              : key ===
+                                                                  'recovery'
+                                                                ? 'Lihat jadwal hubungi kembali'
+                                                                : 'Periksa tenggat sebelumnya'}
                                                     </span>
                                                 </span>
                                                 <span
@@ -438,17 +453,20 @@ export function AgendaList({
 function AgendaRow({
     item,
     tab,
+    today,
     edit,
     compact,
 }: {
     compact: boolean;
     item: AgendaItem;
     tab: AgendaTab;
+    today: string;
     edit: () => void;
 }) {
     const [saving, setSaving] = useState(false);
     const [recording, setRecording] = useState(false);
     const Icon = icons[item.kind];
+    const can = usePermissions();
     const late = tab === 'late';
     const href =
         item.kind === 'content'
@@ -628,6 +646,16 @@ function AgendaRow({
                 >
                     <Pencil className="size-3.5" aria-hidden />
                 </button>
+            ) : item.recovery && item.leadId && can('leads') ? (
+                <RecoveryAction
+                    compact
+                    today={today}
+                    row={{
+                        ...item.recovery,
+                        id: item.leadId,
+                        name: item.title,
+                    }}
+                />
             ) : href ? (
                 <Link
                     href={href}

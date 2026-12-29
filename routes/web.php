@@ -37,6 +37,7 @@ use App\Http\Controllers\PerformanceReportController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\RequestedDocumentTypeController;
 use App\Http\Controllers\RolePermissionController;
+use App\Http\Controllers\ScheduleRecoveryController;
 use App\Http\Controllers\SocialVideoController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TeamController;
@@ -84,6 +85,8 @@ Route::middleware(['auth', 'verified', AuthorizeCrmAction::class])->group(functi
             ->name('leads.attachments.show');
 
         Route::post('closure', [LeadClosureController::class, 'store'])->name('leads.closure.store');
+        Route::post('closure/contact', [LeadClosureController::class, 'contact'])->name('leads.closure.contact');
+        Route::patch('closure/revisit', [LeadClosureController::class, 'revisit'])->name('leads.closure.revisit');
         Route::delete('closure', [LeadClosureController::class, 'destroy'])->name('leads.closure.destroy');
         Route::post('notes', [LeadNoteController::class, 'store'])->name('leads.notes.store');
 
@@ -171,6 +174,7 @@ Route::middleware(['auth', 'verified', AuthorizeCrmAction::class])->group(functi
     Route::get('laporan', ReportController::class)->name('report');
     Route::put('laporan/target', [ReportController::class, 'updateTargets'])->name('report.targets');
     Route::get('laporan/rincian', [ReportController::class, 'details'])->name('report.details');
+    Route::post('laporan/recovery/jadwal', ScheduleRecoveryController::class)->name('report.schedule-recovery');
     Route::get('laporan/ekspor/{part}', [ReportController::class, 'export'])
         ->whereIn('part', ['konten', 'lead'])
         ->name('report.export');

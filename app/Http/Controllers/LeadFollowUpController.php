@@ -6,6 +6,7 @@ use App\Models\Lead;
 use App\Models\LeadFollowUp;
 use App\Support\DayAgenda;
 use App\Support\Pipeline;
+use App\Support\ReportRecoveryPriority;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -18,9 +19,10 @@ class LeadFollowUpController extends Controller
 {
     public function store(Request $request, Lead $lead): RedirectResponse
     {
-        abort_if($lead->isClosed(), 409);
+        abort_if($lead->isClosed() && ! $request->has('recovery_event_id'), 409);
 
         $validated = $request->validate([
+            'recovery_event_id' => ['sometimes', 'required', 'integer', 'min:1'],
             'scheduled_for' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.DayAgenda::today()->toDateString()],
             'via' => ['required', Rule::in(Pipeline::followUpVia())],
             'note' => ['nullable', 'string', 'max:500'],
@@ -31,8 +33,11 @@ class LeadFollowUpController extends Controller
 
         DB::transaction(function () use ($lead, $validated) {
             $record = Lead::lockForUpdate()->findOrFail($lead->id);
+            if (isset($validated['recovery_event_id']) && ! ReportRecoveryPriority::canSchedule($record, (int) $validated['recovery_event_id'])) {
+                throw ValidationException::withMessages(['previous' => 'Status atau jadwal lead sudah berubah. Muat ulang daftar.']);
+            }
             abort_if($record->isClosed(), 409);
-            $this->schedule($record, $validated['scheduled_for'], $validated['via'],
+            $record->scheduleFollowUp($validated['scheduled_for'], $validated['via'],
                 trim((string) ($validated['note'] ?? '')) ?: 'Follow-up terjadwal.', 'scheduled_for');
         });
 
@@ -71,7 +76,7 @@ class LeadFollowUpController extends Controller
 
             $this->setProgress($record, $item, $move, $done, $result, $actor);
             if ($result !== null && $action === 'schedule') {
-                $this->schedule($record, $result['next_on'], $result['next_via'],
+                $record->scheduleFollowUp($result['next_on'], $result['next_via'],
                     $result['next_note'] ?? config('followups.outcomes.'.$result['outcome'].'.action'), 'next_on');
             } elseif ($action === 'close') {
                 $record->closeWithReason($item->outcome, $item->result_note, $result['revisit_on'] ?? null);
@@ -120,24 +125,14 @@ class LeadFollowUpController extends Controller
         $today = DayAgenda::today();
         if ($done && $item->outcome !== 'tidak_ada_jawaban' && $item->scheduled_for->lte($today)) {
             $record->update(['last_contact_at' => $today]);
+            // The first explicit response after reopening is evidence of contact.
+            if ($result !== null && $item->outcome) {
+                $last = $record->recoveryEvents()->latest('id')->first();
+                if ($last?->kind === 'reopened') {
+                    $last->appendAction($record, 'replied', $item->via);
+                }
+            }
         }
-    }
-
-    /** All scheduling paths lock the parent before checking for pending work. */
-    private function schedule(Lead $record, string $day, string $via, string $note, string $field): void
-    {
-        $pending = $record->followUps()->where('done', false)
-            ->whereDate('scheduled_for', $day)->where('via', $via);
-        if ($pending->exists()) {
-            throw ValidationException::withMessages([
-                $field => 'Sudah ada follow-up lewat cara yang sama pada tanggal ini. Pilih tanggal atau cara lain.',
-            ]);
-        }
-        $record->followUps()->create([
-            'scheduled_for' => $day,
-            'via' => $via,
-            'note' => $note,
-        ]);
     }
 
     /** @return array<string, mixed> */

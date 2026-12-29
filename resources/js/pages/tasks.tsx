@@ -86,6 +86,12 @@ function ViewSwitch({ board, go }: { board: boolean; go: AgendaChange }) {
 function TodayProgress({ agenda, go }: { agenda: Agenda; go: AgendaChange }) {
     const { today, finished } = agenda.counts[agenda.kind];
     const active = agenda.board?.due === 'today';
+    const recovery = agenda.kind === 'recovery';
+    const summary = !today
+        ? 'Tidak ada jadwal'
+        : recovery
+          ? `${today} pengingat`
+          : `${finished} dari ${today} selesai`;
 
     return (
         <button
@@ -101,23 +107,23 @@ function TodayProgress({ agenda, go }: { agenda: Agenda; go: AgendaChange }) {
                     className="hidden text-muted-foreground @min-[44rem]:ml-5 @min-[44rem]:inline"
                     data-numeric
                 >
-                    {today
-                        ? `${finished} dari ${today} selesai`
-                        : 'Tidak ada jadwal'}
+                    {summary}
                 </span>
             </span>
-            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-border @min-[44rem]:flex-none">
-                <span
-                    className="block h-full rounded-full bg-primary motion-safe:transition-[width]"
-                    style={{
-                        width: today ? (finished / today) * 100 + '%' : '0%',
-                    }}
-                />
-            </span>
+            {!recovery && (
+                <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-border @min-[44rem]:flex-none">
+                    <span
+                        className="block h-full rounded-full bg-primary motion-safe:transition-[width]"
+                        style={{
+                            width: today
+                                ? (finished / today) * 100 + '%'
+                                : '0%',
+                        }}
+                    />
+                </span>
+            )}
             <span className="@min-[44rem]:hidden" data-numeric>
-                {today
-                    ? `${finished} dari ${today} selesai`
-                    : 'Tidak ada jadwal'}
+                {summary}
             </span>
         </button>
     );

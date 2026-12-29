@@ -24,6 +24,8 @@ import type {
 } from '@/components/dashboard/pipeline-list';
 import { Priorities, StalledLeads } from '@/components/dashboard/priorities';
 import type { StalledSummary } from '@/components/dashboard/priorities';
+import { RecoveryQueue } from '@/components/dashboard/recovery-queue';
+import type { RecoveryQueueData } from '@/components/dashboard/recovery-queue';
 import { MiniLine, MiniRing } from '@/components/dashboard/stat-viz';
 import { TaskEditor } from '@/components/dashboard/task-editor';
 import { TeamLoad } from '@/components/dashboard/team-load';
@@ -56,6 +58,7 @@ type Props = {
     load: TeamLoadData;
     hotNews: NewsEdition | null;
     followUps: FollowUpQueue;
+    recovery: RecoveryQueueData | null;
     summary: {
         leads?: {
             value: number;
@@ -97,6 +100,7 @@ export default function Dashboard({
     load,
     hotNews,
     followUps,
+    recovery,
 }: Props) {
     const can = usePermissions();
     const { auth } = usePage().props;
@@ -199,6 +203,12 @@ export default function Dashboard({
                         )}
                         {showLeads && followUps.items.length > 0 && (
                             <FollowUps queue={followUps} />
+                        )}
+                        {showLeads && recovery && recovery.total > 0 && (
+                            <RecoveryQueue
+                                queue={recovery}
+                                today={agenda.today}
+                            />
                         )}
                         {stalled && stalled.value > 0 && (
                             <StalledLeads stalled={stalled} />

@@ -10,10 +10,12 @@ Untuk memeriksa jadwal yang sama dari terminal terpisah, jalankan `NEWS_SCHEDULE
 
 | Proses | Waktu WITA | Hasil |
 | --- | --- | --- |
-| `followups:remind` | Setiap jam mulai 07.00 sampai 23.00 | PJ diingatkan sehari sebelum jadwal. Manager mendapat eskalasi mulai hari kedua keterlambatan. PJ juga mendapat pengingat saat tanggal hubungi kembali tiba. |
+| `followups:remind` | Setiap jam mulai 07.00 sampai 23.00 | PJ diingatkan sehari sebelum jadwal. Manager mendapat eskalasi mulai hari kedua keterlambatan. Untuk recovery, PJ juga diingatkan pada tanggal hubungi kembali dan saat lead kembali aktif tanpa follow-up. |
 | `leads:remind-stalled` | Setiap hari pukul 08.00 | PJ mendapat peringatan ketika lead aktif melewati batas waktu tahapnya. |
 
 Atur selang hari di [config/followups.php](../config/followups.php). Setelah jeda operasional, eskalasi dan jadwal hubungi kembali yang masih berlaku diproses pada putaran berikutnya. Pengingat H-1 yang sudah lewat tidak dikirim terlambat. Penerima harus aktif dan punya akses ke Leads.
+
+Setiap penerima mendapat satu notifikasi per tahap pengingat dan tanggal hubungi kembali. Setelah kontak dicatat, jadwal itu tidak memicu pengingat atau eskalasi lagi. Untuk lead kembali aktif tanpa follow-up, PJ diingatkan sekali per siklus penutupan. Lihat [Recovery tim dan Agenda kerja](phase-2.md#recovery-tim-di-dashboard).
 
 ## Pemeriksaan sebelum rilis
 

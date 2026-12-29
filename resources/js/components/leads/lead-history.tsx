@@ -50,6 +50,7 @@ const kinds = {
     owner: ['Tim', UserRoundCog],
     contract: ['Kontrak', FileSignature],
     scheduled: ['Follow-up', CalendarClock],
+    revisit: ['Follow-up', CalendarClock],
     completed: ['Follow-up', CheckCheck],
     note: ['Catatan', MessageSquareText],
     attachment: ['Dokumen', Paperclip],
