@@ -162,7 +162,7 @@ it('falls back to the highest scores when the editor cannot be reached', functio
     config(['news.daily_limit' => 2]);
     usualMorning();
 
-    fakeOpenAI([openAiScores(usualScores()), openAiIsDown()]);
+    fakeOpenAI([openAiScores(usualScores()), ...openAiOutage()]);
 
     $this->artisan('news:collect')
         ->expectsOutputToContain('OpenAI:')
@@ -180,7 +180,7 @@ it('keeps the page as it was when nothing could be judged', function () {
     $earlier = storedStory('Pilihan Pagi Ini - Media', ['picked_on' => '2026-12-03']);
     usualMorning();
 
-    fakeOpenAI([openAiIsDown()]);
+    fakeOpenAI(openAiOutage());
 
     $this->artisan('news:collect')
         ->expectsOutputToContain('Tidak ada berita yang berhasil dinilai')
@@ -312,7 +312,7 @@ it('keeps the pictures when the summaries cannot be written', function () {
     fakeOpenAI([
         openAiScores(usualScores()),
         openAiPicks([['id' => 1, 'topic' => 'PTKP', 'same_as' => []]]),
-        openAiIsDown(),
+        ...openAiOutage(),
     ]);
 
     $this->artisan('news:collect')
