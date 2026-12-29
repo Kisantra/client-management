@@ -8,6 +8,7 @@ use App\Support\NewsJudge;
 use App\Support\NewsStory;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -34,9 +35,7 @@ class CollectNews extends Command
         $desk = NewsDesk::make();
 
         if (! $desk->judge()->configured()) {
-            $this->error('OPENAI_API_KEY belum diisi di .env; berita tidak bisa dinilai.');
-
-            return self::FAILURE;
+            return $this->failedEdition('configuration', 'OPENAI_API_KEY belum diisi di .env; berita tidak bisa dinilai.');
         }
 
         $day = now(config('news.timezone'))->startOfDay();
@@ -53,9 +52,7 @@ class CollectNews extends Command
         /* Nothing judged means nothing learned about today; the page keeps
            what it has rather than being emptied by an outage. */
         if ($edition['stories']->isNotEmpty() && $edition['verdicts'] === []) {
-            $this->error('Tidak ada berita yang berhasil dinilai. Pilihan kemarin dibiarkan.');
-
-            return self::FAILURE;
+            return $this->failedEdition('scoring', 'Tidak ada berita yang berhasil dinilai. Pilihan kemarin dibiarkan.', $edition['problems']);
         }
 
         $stories = $edition['stories']->keyBy(fn (NewsStory $story) => $story->fingerprint);
@@ -89,7 +86,13 @@ class CollectNews extends Command
         if ($edition['picks'] === []) {
             $this->warn('Tidak ada pilihan baru. Berita dan brief sebelumnya tetap tersimpan.');
 
-            return $edition['searchFailures'] === [] && $edition['problems'] === [] ? self::SUCCESS : self::FAILURE;
+            if ($edition['problems'] !== []) {
+                return $this->failedEdition('scoring', 'Penilaian berita tidak lengkap.', $edition['problems']);
+            }
+
+            return $edition['searchFailures'] === []
+                ? self::SUCCESS
+                : $this->failedEdition('search', 'Sebagian atau seluruh pencarian Google News gagal.');
         }
 
         /* Per pick: its own story, then the coverage folded into it, for the
@@ -187,5 +190,17 @@ class CollectNews extends Command
         ));
 
         return $this->option('brief') ? $this->call('news:brief') : self::SUCCESS;
+    }
+
+    /** @param list<string> $problems Safe messages from the news judge, never raw HTTP responses. */
+    private function failedEdition(string $stage, string $message, array $problems = []): int
+    {
+        $this->error($message);
+        Log::warning('news:collect gagal', [
+            'stage' => $stage,
+            'reason' => $problems === [] ? $message : implode(' ', array_unique($problems)),
+        ]);
+
+        return self::FAILURE;
     }
 }
