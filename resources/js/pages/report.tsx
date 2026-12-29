@@ -21,6 +21,9 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { ChannelPerformance } from '@/components/report/channel-performance';
+import { ContentContributions } from '@/components/report/content-contributions';
+import type { Contribution } from '@/components/report/content-contributions';
 import { ContentPatterns } from '@/components/report/content-patterns';
 import type { PatternsData } from '@/components/report/content-patterns';
 import { ContentProduction } from '@/components/report/content-production';
@@ -30,10 +33,24 @@ import { funnelAnalysis } from '@/components/report/funnel';
 import { GoalChart } from '@/components/report/goal-chart';
 import type { Breakdown } from '@/components/report/lead-breakdown';
 import { LeadBreakdown } from '@/components/report/lead-breakdown';
+import { LeadLosses } from '@/components/report/lead-losses';
 import { LeadSources } from '@/components/report/lead-sources';
 import type { LeadSource } from '@/components/report/lead-sources';
+import { LeadTiming } from '@/components/report/lead-timing';
+import type { Timing } from '@/components/report/lead-timing';
+import { LossBreakdown } from '@/components/report/loss-breakdown';
+import {
+    dimensions,
+    recoveryLabels,
+} from '@/components/report/loss-comparison';
 import { MetricStrip, MetricHistory } from '@/components/report/metric-strip';
 import { RangePicker } from '@/components/report/range-picker';
+import {
+    RecoveryActivity,
+    activityTitle,
+} from '@/components/report/recovery-activity';
+import { recoveryFilters } from '@/components/report/recovery-comparison';
+import { RecoveryPerformance } from '@/components/report/recovery-performance';
 import { ReportInsights } from '@/components/report/report-insights';
 import { Segmented } from '@/components/report/report-section';
 import type { Figure, Trend } from '@/components/report/report-trend';
@@ -79,12 +96,13 @@ type Props = {
         forward: Record<string, string> | null;
     };
     summary: Figure[];
+    contributions: Contribution[];
     targets: ReportTargets;
     historyLabels: string[];
     trend: Trend;
     generatedAt: string;
 } & (
-    | ({ kind: 'leads'; sources: LeadSource[] } & Breakdown)
+    | ({ kind: 'leads'; sources: LeadSource[]; timing: Timing } & Breakdown)
     | {
           kind: 'konten';
           channels: (Production & { key: string; label: string })[];
@@ -107,14 +125,103 @@ export default function ReportPage(props: Props) {
         previous,
         steps,
         summary,
+        contributions,
         targets,
         trend,
         generatedAt,
     } = props;
     const can = usePermissions();
     const detail = readDetail(usePage().url, summary);
+    const lossReason =
+        props.kind === 'leads' && detail?.alasan
+            ? props.timing.losses.reasons.find(
+                  (row) => row.key === detail.alasan,
+              )?.label
+            : undefined;
+    const dimension =
+        detail?.titik && Object.hasOwn(dimensions, detail.titik)
+            ? detail.titik
+            : undefined;
+    const group =
+        props.kind === 'leads' && dimension
+            ? props.timing.losses.groups[dimension].find(
+                  (row) => row.key === detail?.kelompok,
+              )
+            : undefined;
+    const lossTitle = detail?.kembali
+        ? detail.kembali !== 'semua' &&
+          Object.hasOwn(recoveryLabels, detail.kembali)
+            ? 'Hubungi kembali · ' + recoveryLabels[detail.kembali]
+            : 'Peluang hubungi kembali'
+        : group && dimension
+          ? 'Tidak lanjut · ' +
+            (dimension === 'pj' && group.label === 'Belum ada PJ'
+                ? group.label
+                : dimensions[dimension] + ' ' + group.label)
+          : detail?.alasan
+            ? lossReason
+                ? 'Tidak lanjut · ' + lossReason
+                : 'Lead tidak lanjut'
+            : undefined;
+    const recoveryChannel =
+        props.kind === 'leads' && detail?.pemulihan && detail.channel
+            ? props.timing.recoveryPerformance.channels.find(
+                  (row) => row.key === detail.channel,
+              )?.name
+            : undefined;
+    const activity =
+        props.kind === 'leads' && detail
+            ? activityTitle(props.timing.recoveryActivity, detail)
+            : undefined;
+    const recoveryTitle = detail?.prioritas
+        ? 'Prioritas recovery'
+        : detail?.pemulihan && Object.hasOwn(recoveryFilters, detail.pemulihan)
+          ? (detail.hari_pemulihan
+                ? 'Konversi recovery hingga hari ke-' + detail.hari_pemulihan
+                : detail.durasi_pemulihan
+                  ? 'Waktu recovery · ' + recoveryFilters[detail.pemulihan]
+                  : detail.pemulihan === 'peluang'
+                    ? recoveryFilters.peluang
+                    : 'Recovery · ' + recoveryFilters[detail.pemulihan]) +
+            (detail.pj_pemulihan
+                ? ' · PJ awal ' + detail.pj_pemulihan
+                : recoveryChannel
+                  ? ' · ' + recoveryChannel
+                  : '')
+          : undefined;
+    const teamTitle =
+        detail?.performa_pj || detail?.tindak_lanjut
+            ? (detail.tindak_lanjut ? 'Follow-up · ' : 'Konversi · ') +
+              (detail.pj ?? 'Semua PJ')
+            : undefined;
+    const detailMetric =
+        (kind === 'konten' && detail?.asal_konten) ||
+        activity ||
+        recoveryTitle ||
+        lossTitle ||
+        teamTitle ||
+        detail?.performa_channel ||
+        detail?.kohor ||
+        detail?.durasi
+            ? undefined
+            : detail?.metrik;
+    const channelLabel =
+        props.kind === 'leads' && detail?.performa_channel
+            ? props.timing.channels.find((item) => item.key === detail.channel)
+                  ?.label
+            : undefined;
+    const duration =
+        props.kind === 'leads' && detail?.durasi
+            ? props.timing.durations.find((row) => row.key === detail.durasi)
+            : undefined;
+    const origin = detail?.asal_konten;
+    const piece = origin
+        ? contributions.find((item) => String(item.id) === origin)
+        : undefined;
+    const originTitle =
+        origin === 'tanpa' ? 'Lead tanpa tautan konten' : piece?.title;
     const [metric, setMetric] = useState<Figure['key'] | null>(
-        detail?.metrik ?? null,
+        detailMetric ?? null,
     );
     const trigger = useRef<HTMLElement | null>(null);
     const [showHistory, setShowHistory] = useState(false);
@@ -123,7 +230,7 @@ export default function ReportPage(props: Props) {
     const [plot, setPlot] = useState<'daily' | 'on_time' | null>(null);
     const options = Object.keys(targets.chart) as Goal[];
     const firstGoal = options[0];
-    const requested = summary.find((f) => f.key === (detail?.metrik ?? metric));
+    const requested = summary.find((f) => f.key === (detailMetric ?? metric));
     const defaultKey = firstGoal === 'on_time' ? 'published' : firstGoal;
     const selected =
         requested ?? summary.find((f) => f.key === defaultKey) ?? summary[0];
@@ -170,15 +277,37 @@ export default function ReportPage(props: Props) {
             document.activeElement instanceof HTMLElement
                 ? document.activeElement
                 : null;
-        setMetric(target.metrik);
 
-        if (plot === 'on_time') {
-            setPlot(null);
+        // Preserve the main chart when its time basis differs from the drill-down.
+        if (
+            !(kind === 'konten' && target.asal_konten) &&
+            !target.prioritas &&
+            !target.hasil_kontak &&
+            !target.kepatuhan &&
+            !target.pemulihan &&
+            !target.alasan &&
+            !target.performa_channel &&
+            !target.performa_pj &&
+            !target.tindak_lanjut &&
+            !target.kohor &&
+            !target.durasi
+        ) {
+            setMetric(target.metrik);
+
+            if (plot === 'on_time') {
+                setPlot(null);
+            }
         }
 
         router.push(detailVisit(target));
     };
     const empty = summary.every((item) => !item.value && !item.was);
+    const observation = {
+        period,
+        previous,
+        today,
+        previousUntil: props.kind === 'leads' ? props.timing.previousUntil : '',
+    };
     const funnel =
         props.kind === 'leads' ? funnelAnalysis(props.funnel) : undefined;
     const title = kind === 'leads' ? 'Leads' : 'Konten';
@@ -450,7 +579,7 @@ export default function ReportPage(props: Props) {
                         <section className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-5 py-10 text-center shadow-lift">
                             <h2 className="text-base font-bold">
                                 {kind === 'leads'
-                                    ? 'Belum ada aktivitas lead di periode ini'
+                                    ? 'Belum ada lead masuk atau konversi di periode ini'
                                     : 'Belum ada konten terjadwal di periode ini'}
                             </h2>
                             <p className="text-sm text-muted-foreground">
@@ -518,8 +647,78 @@ export default function ReportPage(props: Props) {
                             )}
                         </div>
                     )}
+                    {props.kind === 'leads' && (
+                        <LeadTiming
+                            data={props.timing}
+                            today={today}
+                            inspect={inspect}
+                        />
+                    )}
+                    {props.kind === 'leads' && (
+                        <ChannelPerformance
+                            rows={props.timing.channels}
+                            {...observation}
+                            inspect={inspect}
+                        />
+                    )}
+                    {contributions.length > 0 && (
+                        <ContentContributions
+                            key={'contributions-' + kind + period.slug}
+                            rows={contributions}
+                            inspect={inspect}
+                        />
+                    )}
+                    {props.kind === 'leads' && (
+                        <LeadLosses
+                            key={'losses' + period.slug}
+                            data={props.timing.losses}
+                            {...observation}
+                            inspect={inspect}
+                        />
+                    )}
+                    {props.kind === 'leads' &&
+                        props.timing.losses.reasons.length > 0 && (
+                            <LossBreakdown
+                                key={'loss-groups' + period.slug}
+                                groups={props.timing.losses.groups}
+                                initial={dimension}
+                                inspect={inspect}
+                                {...observation}
+                            />
+                        )}
+                    {props.kind === 'leads' && (
+                        <RecoveryPerformance
+                            key={'recovery' + period.slug}
+                            initialView={
+                                detail?.durasi_pemulihan ||
+                                detail?.hari_pemulihan
+                                    ? 'timing'
+                                    : detail?.pj_pemulihan
+                                      ? 'owner'
+                                      : recoveryChannel
+                                        ? 'channel'
+                                        : 'funnel'
+                            }
+                            data={props.timing.recoveryPerformance}
+                            inspect={inspect}
+                            {...observation}
+                        />
+                    )}
+                    {props.kind === 'leads' && (
+                        <RecoveryActivity
+                            key={'activity' + period.slug}
+                            data={props.timing.recoveryActivity}
+                            closures={props.timing.recoveryPerformance.owners}
+                            initialOwners={!!detail?.pj_aktivitas}
+                            inspect={inspect}
+                            {...observation}
+                        />
+                    )}
                     {props.kind === 'leads' && funnel && (
                         <LeadBreakdown
+                            key={period.slug}
+                            team={props.timing.team}
+                            initialFollowUp={!!detail?.tindak_lanjut}
                             inspect={inspect}
                             people={props.people}
                             funnel={funnel}
@@ -547,8 +746,25 @@ export default function ReportPage(props: Props) {
             {detail && (
                 <DetailSheet
                     detail={detail}
-                    figure={selected}
-                    kind={kind}
+                    label={
+                        activity ??
+                        recoveryTitle ??
+                        lossTitle ??
+                        teamTitle ??
+                        (detail.performa_channel
+                            ? 'Performa ' + (channelLabel ?? 'semua channel')
+                            : detail.kohor
+                              ? 'Konversi hingga hari ke-' + detail.kohor
+                              : duration
+                                ? duration.key === 'closing'
+                                    ? duration.label
+                                    : 'Durasi di tahap ' + duration.label
+                                : origin
+                                  ? (originTitle ?? 'Konversi dari konten')
+                                  : selected.label)
+                    }
+                    kind={origin ? 'leads' : kind}
+                    contentId={piece?.id ?? undefined}
                     period={period.query}
                     stage={
                         props.kind === 'leads'

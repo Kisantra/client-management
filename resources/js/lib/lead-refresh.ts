@@ -10,11 +10,15 @@ function openChannel() {
         : new BroadcastChannel('crm:lead-status');
 }
 
-export function leadStatusChanged(leadId: number) {
+export function leadStatusChanged(leadId: number | number[]) {
     // Drop prefetched lists and details before they can restore the old status.
     router.flush(leads.url());
     router.flush(archive.url());
-    router.flush(show.url(leadId));
+
+    for (const id of Array.isArray(leadId) ? leadId : [leadId]) {
+        router.flush(show.url(id));
+    }
+
     const channel = openChannel();
     channel?.postMessage(leadId);
     channel?.close();

@@ -230,7 +230,10 @@ it('catches up missed escalations and revisits only once after scheduler downtim
     $this->artisan('followups:remind')->assertSuccessful();
     $this->travel(1)->day();
     $this->artisan('followups:remind')->assertSuccessful();
-    expect($this->manager->notifications()->sole()->data['title'])->toContain('5 hari')
+    $alerts = $this->manager->notifications()->get()->pluck('data.title', 'data.url');
+    expect($this->manager->notifications()->count())->toBe(2)
+        ->and($alerts['/leads/'.$this->lead->id])->toBe('Follow-up terlambat 5 hari')
+        ->and($alerts['/leads/'.$deferred->id])->toBe('Recovery terlambat 3 hari')
         ->and($this->owner->notifications()->sole()->data['url'])->toBe('/leads/'.$deferred->id);
 });
 
@@ -246,4 +249,148 @@ it('rejects stale stage and closure requests after another teammate closes the l
         ->and($this->lead->closed_reason)->toBe('belum_butuh')
         ->and($this->lead->revisit_on->toDateString())->toBe('2027-01-12')
         ->and($this->lead->stageEvents()->count())->toBe(0);
+});
+
+it('schedules and reschedules a postponed lead without reopening or replacing the closure', function () {
+    $this->lead->closeWithReason('belum_butuh', 'Anggaran baru', null);
+    $url = route('leads.closure.revisit', $this->lead);
+    $data = ['closed_at' => '2026-12-21', 'previous' => null, 'revisit_on' => '2026-12-23'];
+    $this->patch($url, $data)->assertRedirect()->assertSessionHasNoErrors();
+    $this->patch($url, ['previous' => '2026-12-23', 'revisit_on' => '2026-12-24'] + $data)->assertSessionHasNoErrors();
+    expect($this->lead->refresh()->revisit_on->toDateString())->toBe('2026-12-24')
+        ->and($this->lead->closed_at->toDateString())->toBe('2026-12-21')
+        ->and($this->lead->closed_note)->toBe('Anggaran baru')
+        ->and($this->lead->isClosed())->toBeTrue();
+
+    $this->travel(2)->days();
+    expect(Lead::dueForRevisit()->count())->toBe(0);
+    $this->travel(1)->day();
+    expect(Lead::dueForRevisit()->count())->toBe(1);
+    $this->artisan('followups:remind')->assertSuccessful();
+    $this->artisan('followups:remind')->assertSuccessful();
+    expect($this->owner->notifications()->where('data->title', 'Waktunya menghubungi kembali')->count())->toBe(1);
+});
+
+it('requires edit access and a matching current closure before changing a revisit date', function () {
+    $url = route('leads.closure.revisit', $this->lead);
+    $data = ['closed_at' => '2026-12-21', 'previous' => null, 'revisit_on' => '2026-12-23'];
+    $this->patch($url, $data)->assertSessionHasErrors('previous');
+    $this->lead->closeWithReason('ditolak', null, null);
+    $this->patch($url, $data)->assertSessionHasErrors('previous');
+    $this->lead->closeWithReason('belum_butuh', null, '2026-12-22');
+    $this->patch($url, $data)->assertSessionHasErrors('previous');
+    $current = ['previous' => '2026-12-22'] + $data;
+    $this->patch($url, ['closed_at' => '2026-12-20'] + $current)->assertSessionHasErrors('previous');
+    foreach ([null, '2026-12-20', '2026-12-21', '2026-12-22'] as $date) {
+        $this->patch($url, ['revisit_on' => $date] + $current)->assertSessionHasErrors('revisit_on');
+    }
+    $permissions = ['leads' => 'view'] + RolePermissions::defaults('staff');
+    DB::table('role_permissions')->updateOrInsert(['role' => 'staff'], ['permissions' => json_encode($permissions)]);
+    $this->actingAs(User::factory()->create(['access_role' => 'staff']))->patch($url, $current)->assertForbidden();
+    expect($this->lead->refresh()->revisit_on->toDateString())->toBe('2026-12-22');
+});
+
+it('reminds once per WITA milestone and removes a contacted revisit from live tasks and escalation', function () {
+    $this->lead->closeWithReason('belum_butuh', null, '2026-12-22');
+    $disabled = User::factory()->create(['access_role' => 'manager', 'is_active' => false]);
+    $run = function () {
+        $this->artisan('followups:remind')->assertSuccessful();
+        $this->artisan('followups:remind')->assertSuccessful();
+    };
+    $run();
+    expect($this->owner->notifications()->sole()->data['title'])->toBe('Pengingat hubungi kembali');
+    $this->get(route('dashboard', ['kind' => 'recovery', 'agenda' => 'upcoming']))->assertInertia(fn ($page) => $page
+        ->where('agenda.items.0.leadId', $this->lead->id)->where('agenda.items.0.due', '2026-12-22')
+        ->where('recovery.total', 0));
+    $this->travelTo(Carbon::parse('2026-12-21 16:00:00 UTC'));
+    $run();
+    expect($this->owner->notifications()->count())->toBe(2)
+        ->and($this->owner->notifications()->where('data->title', 'Waktunya menghubungi kembali')->count())->toBe(1);
+    $this->get(route('dashboard', ['kind' => 'recovery']))->assertInertia(fn ($page) => $page
+        ->where('recovery.today', 1)->where('recovery.overdue', 0)
+        ->where('agenda.counts.recovery.today', 1)->where('agenda.items.0.recovery.eventId', $this->lead->latestRecoveryEvent->id)
+        ->where('agenda.items.0.destinations', [])->where('agenda.items.0.editable', false));
+    $this->travel(1)->day();
+    $run();
+    expect($this->manager->notifications()->count())->toBe(0);
+    $this->travel(1)->day();
+    $run();
+    expect($this->manager->notifications()->sole()->data['title'])->toBe('Recovery terlambat 2 hari')
+        ->and($disabled->notifications()->count())->toBe(0);
+    $this->get(route('tasks', ['kind' => 'recovery', 'view' => 'papan', 'due' => 'late']))->assertInertia(fn ($page) => $page
+        ->where('agenda.board.columns.0.count', 1)->where('agenda.board.columns.0.items.0.destinations', []));
+    $this->post(route('leads.closure.contact', $this->lead), [
+        'event_id' => $this->lead->latestRecoveryEvent->id, 'via' => 'Telepon',
+    ])->assertSessionHasNoErrors();
+    $newManager = User::factory()->create(['access_role' => 'manager']);
+    $this->travel(1)->day();
+    $run();
+    expect($newManager->notifications()->count())->toBe(0)
+        ->and($this->owner->notifications()->count())->toBe(2);
+    $this->get(route('dashboard'))->assertInertia(fn ($page) => $page
+        ->where('agenda.counts.recovery.late', 0)->where('followUps.revisits', 0)
+        ->where('recovery.overdue', 0)->where('recovery.contacted', 1)
+        ->where('recovery.unscheduled', 0)->where('recovery.items.0.priority', 'dihubungi'));
+});
+
+it('replaces the old reminder on a date change and sends no alert for the cancelled date', function () {
+    $this->lead->closeWithReason('belum_butuh', null, '2026-12-22');
+    $this->artisan('followups:remind')->assertSuccessful();
+    $this->lead->update(['revisit_on' => '2026-12-25']);
+    $this->travel(1)->day();
+    $this->artisan('followups:remind')->assertSuccessful();
+    expect($this->owner->notifications()->count())->toBe(1);
+    $this->travel(2)->days();
+    $this->artisan('followups:remind')->assertSuccessful();
+    expect($this->owner->notifications()->count())->toBe(2)
+        ->and($this->manager->notifications()->count())->toBe(0);
+    $this->lead->delete();
+    $this->travel(4)->days();
+    $this->artisan('followups:remind')->assertSuccessful();
+    expect($this->manager->notifications()->count())->toBe(0);
+});
+
+it('requests one follow-up per reopened cycle and hands off to the real task when scheduled', function () {
+    $this->item->update(['done' => true]);
+    $this->lead->closeWithReason('belum_butuh', null, null);
+    $this->delete(route('leads.closure.destroy', $this->lead))->assertSessionHasNoErrors();
+    $this->artisan('followups:remind')->assertSuccessful();
+    $this->travel(1)->day();
+    $this->artisan('followups:remind')->assertSuccessful();
+    expect($this->owner->notifications()->sole()->data['title'])->toBe('Jadwalkan follow-up recovery');
+    $event = $this->lead->refresh()->latestRecoveryEvent;
+    $this->get(route('dashboard', ['kind' => 'recovery']))->assertInertia(fn ($page) => $page
+        ->where('agenda.items.0.recovery.priority', 'aktif')->where('agenda.items.0.due', '2026-12-22')
+        ->where('agenda.counts.recovery.today', 1)->where('recovery.active', 1));
+    $this->post(route('leads.follow-ups.store', $this->lead), [
+        'via' => 'Telepon', 'recovery_event_id' => $event->id, 'scheduled_for' => '2026-12-22',
+    ])->assertSessionHasNoErrors();
+    $this->get(route('dashboard'))->assertInertia(fn ($page) => $page
+        ->where('agenda.counts.recovery.today', 0)->where('agenda.counts.followup.today', 1)->where('recovery.total', 0));
+    $this->artisan('followups:remind')->assertSuccessful();
+    expect($this->owner->notifications()->count())->toBe(1);
+});
+
+it('shows team totals beyond the top five while preserving agenda ownership and access', function () {
+    foreach (range(1, 7) as $day) {
+        $lead = $this->lead->replicate()->fill(['company' => "Usaha $day", 'value' => $day * 1_000_000, 'owner' => $day === 1 ? 'Sari' : null]);
+        $lead->save();
+        $lead->closeWithReason('belum_butuh', null, "2026-12-0$day");
+    }
+    $this->get(route('dashboard', ['kind' => 'recovery', 'agenda' => 'late']))->assertInertia(fn ($page) => $page
+        ->where('agenda.counts.recovery.late', 1)->where('agenda.items.0.title', 'Usaha 1')
+        ->where('recovery.total', 7)->where('recovery.value', 28_000_000)->where('recovery.overdue', 7)
+        ->has('recovery.items', 5)->where('recovery.items.0.name', 'Usaha 1')->where('recovery.items.4.name', 'Usaha 5'));
+    $this->get(route('dashboard', ['scope' => 'team', 'kind' => 'recovery', 'agenda' => 'late']))->assertInertia(fn ($page) => $page
+        ->where('agenda.counts.recovery.late', 7)->where('agenda.last', 2));
+    foreach (['staff', 'manager'] as $role) {
+        DB::table('role_permissions')->updateOrInsert(['role' => $role], [
+            'permissions' => json_encode(['leads' => 'off'] + RolePermissions::defaults($role)),
+        ]);
+    }
+    $this->get(route('dashboard', ['kind' => 'recovery']))->assertInertia(fn ($page) => $page
+        ->where('recovery', null)->where('agenda.kind', 'all')->where('agenda.counts.recovery.late', 0));
+    $this->artisan('followups:remind')->assertSuccessful();
+    expect($this->manager->notifications()->count())->toBe(0)
+        ->and($this->owner->notifications()->count())->toBe(0);
 });

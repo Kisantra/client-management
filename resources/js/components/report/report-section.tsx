@@ -149,3 +149,39 @@ export function ReportEmpty({
         </div>
     );
 }
+
+/** Filled length shows this period. The vertical tick marks the comparison. */
+export function ComparisonMeter({
+    current,
+    before,
+    scale = 100,
+    className,
+}: {
+    current?: number | null;
+    before?: number | null;
+    scale?: number;
+    className?: string;
+}) {
+    return (
+        <span
+            aria-hidden
+            className={cn(
+                'relative mx-0.5 block h-1.5 rounded-full bg-border',
+                className,
+            )}
+        >
+            {current != null && current > 0 && (
+                <span
+                    className="absolute inset-y-0 left-0 min-w-1 rounded-full bg-primary transition-[width] duration-200 motion-reduce:transition-none"
+                    style={{ width: (current / scale) * 100 + '%' }}
+                />
+            )}
+            {before != null && (
+                <span
+                    className="absolute -top-1 h-3.5 w-0.5 -translate-x-1/2 rounded-full bg-secondary-foreground ring-1 ring-card transition-[left] duration-200 motion-reduce:transition-none"
+                    style={{ left: (before / scale) * 100 + '%' }}
+                />
+            )}
+        </span>
+    );
+}

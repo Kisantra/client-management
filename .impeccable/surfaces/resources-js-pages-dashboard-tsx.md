@@ -48,3 +48,10 @@ The pipeline row: one glance shows both the size of a stage and the portion of i
 - Today's agenda already includes scheduled follow-ups. The three counts describe overlapping groups of work.
 - In the lead widget, show separate counts for active leads without a scheduled follow-up and archived leads due for a revisit. Link each nonzero count to its filtered list.
 - Keep task filters when opening the full list. The follow-up total leads to the queue. The stalled count opens the matching list across all periods and owners.
+
+## Recovery tim and My Day (phases 2.5.8.1 and 2.5.8.2)
+
+- **Recovery tim** keeps the whole team's queue across all periods. Show overdue revisits, today's revisits and reactivated leads without an open follow-up in one row. Pair the full lead count with the full estimated value above the five highest-priority leads. Keep the owner, value and reason visible in each compact row. Show **Lihat semua** with Reports access.
+- In **Agenda kerja**, offer **Recovery lead** with Tasks and Leads access. **Tugas saya** follows lead ownership. **Tim** includes unassigned leads. Show revisits by date and keep reactivated leads in **Hari ini** until someone schedules a follow-up.
+- With **Kelola Leads**, open the same dialog from either panel to log contact, set or change a revisit date, or schedule a follow-up. Use a labelled action in the queue and a compact icon with an accessible name in the agenda.
+- In **Catat kontak**, use the same result form as Reports so the team can record the outcome and confirm the suggested next step without leaving the dashboard.

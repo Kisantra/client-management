@@ -6,6 +6,7 @@
  * Each change shares one query between the table, browser address and filtered CSV.
  */
 import {
+    ArrowUpRight,
     SearchX,
     BriefcaseBusiness,
     CalendarDays,
@@ -19,8 +20,21 @@ import {
     X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import type { ChannelSample } from '@/components/report/channel-comparison';
 import { DetailLedger } from '@/components/report/detail-ledger';
 import type { Row } from '@/components/report/detail-ledger';
+import type {
+    LossDimension,
+    RecoveryGroup,
+} from '@/components/report/loss-comparison';
+import type { RecoveryFilter } from '@/components/report/recovery-comparison';
+import { RecoveryLedger } from '@/components/report/recovery-ledger';
+import { RecoveryHistory } from '@/components/report/recovery-performance';
+import {
+    PriorityControls,
+    PriorityGroups,
+} from '@/components/report/recovery-priority';
+import type { Priority } from '@/components/report/recovery-priority';
 import { nf } from '@/components/report/report-section';
 import { format, leadCount } from '@/components/report/report-trend';
 import type { Figure } from '@/components/report/report-trend';
@@ -38,8 +52,10 @@ import {
     SheetTitle,
     SheetDescription,
 } from '@/components/ui/sheet';
+import { asDate } from '@/data/leads';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
+import { show as showContent } from '@/routes/content';
 import { details, exportMethod } from '@/routes/report';
 
 const labels = { channel: 'Channel', pj: 'PJ', layanan: 'Layanan' };
@@ -47,6 +63,26 @@ type Filter = keyof typeof labels;
 type Outcome = 'semua' | 'berhasil' | 'belum';
 export type Detail = {
     metrik: Figure['key'];
+    asal_konten?: string;
+    alasan?: string;
+    kembali?: RecoveryGroup | 'semua';
+    prioritas?: Priority | 'semua';
+    urut_prioritas?: 'nilai';
+    cakupan_prioritas?: 'periode';
+    pemulihan?: RecoveryFilter;
+    hasil_kontak?: string;
+    kepatuhan?: string;
+    pj_aktivitas?: string;
+    pj_pemulihan?: string;
+    hari_pemulihan?: string;
+    durasi_pemulihan?: '1';
+    titik?: LossDimension;
+    kelompok?: string;
+    kohor?: string;
+    performa_channel?: '1';
+    performa_pj?: '1';
+    tindak_lanjut?: 'semua' | 'selesai' | 'belum' | 'terlambat';
+    durasi?: string;
     awal?: string;
     akhir?: string;
     geser?: string;
@@ -61,7 +97,11 @@ export type Inspect = (selection: Detail) => void;
 
 export function readDetail(url: string, figures: Figure[]): Detail | null {
     const params = new URL(url, 'http://localhost').searchParams;
-    const metric = figures.find((f) => f.key === params.get('metrik'));
+    // Both tabs can inspect the same lead cohort without switching reports.
+    const metric =
+        params.get('asal_konten') && params.get('metrik') === 'conversion'
+            ? 'conversion'
+            : figures.find((f) => f.key === params.get('metrik'))?.key;
 
     if (!metric) {
         return null;
@@ -69,6 +109,26 @@ export function readDetail(url: string, figures: Figure[]): Detail | null {
 
     const filters = Object.fromEntries(
         [
+            'asal_konten',
+            'alasan',
+            'kembali',
+            'prioritas',
+            'urut_prioritas',
+            'cakupan_prioritas',
+            'pemulihan',
+            'hasil_kontak',
+            'kepatuhan',
+            'pj_aktivitas',
+            'pj_pemulihan',
+            'hari_pemulihan',
+            'durasi_pemulihan',
+            'titik',
+            'kelompok',
+            'kohor',
+            'performa_channel',
+            'performa_pj',
+            'tindak_lanjut',
+            'durasi',
             'channel',
             'pj',
             'layanan',
@@ -84,7 +144,7 @@ export function readDetail(url: string, figures: Figure[]): Detail | null {
         ].flatMap((k) => (params.get(k) ? [[k, params.get(k)]] : [])),
     );
 
-    return { metrik: metric.key, ...filters };
+    return { metrik: metric, ...filters };
 }
 
 type Results = {
@@ -93,6 +153,11 @@ type Results = {
     options: Record<Filter, { value: string; label: string }[]>;
     count: number;
     converted: number;
+    priorities?: Record<Priority, number>;
+    median?: number | null;
+    until?: string;
+    performance?: ChannelSample;
+    tasks?: { done: number; overdue: number; rate: number | null };
     conversion: number | null;
     total: number;
     value: number;
@@ -104,8 +169,18 @@ type Results = {
 const focus =
     'outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary';
 
-function ConversionSummary({ data }: { data?: Results }) {
-    const rate = data?.conversion;
+function PerformanceSummary({
+    data,
+    showValue,
+    horizon,
+    recovery,
+}: {
+    recovery: boolean;
+    horizon?: string;
+    data?: Results;
+    showValue: boolean;
+}) {
+    const rate = data?.tasks ? data.tasks.rate : data?.conversion;
 
     return (
         <div
@@ -145,16 +220,62 @@ function ConversionSummary({ data }: { data?: Results }) {
             {data ? (
                 <div className="border-l border-primary/25 pl-3 sm:pl-5">
                     <p className="text-[0.8438rem] font-bold sm:text-base">
-                        {leadCount({
-                            converted: data.converted,
-                            leads: data.count,
-                        })}
+                        {data.tasks
+                            ? nf.format(data.tasks.done) +
+                              ' dari ' +
+                              nf.format(data.count) +
+                              ' jadwal selesai'
+                            : leadCount({
+                                  converted: data.converted,
+                                  leads: data.count,
+                              })}
                     </p>
                     {data.count > 0 && (
                         <p className="mt-0.5 text-xs text-balance text-secondary-foreground sm:text-[0.8438rem]">
-                            Mencapai Deal atau Client Aktif
-                            {data.selection !== data.period &&
-                                ' selama ' + data.period}
+                            {data.tasks ? (
+                                'Status saat ini untuk jadwal terpilih'
+                            ) : (
+                                <>
+                                    Mencapai Deal atau Client Aktif
+                                    {horizon
+                                        ? ' hingga ' +
+                                          horizon +
+                                          (recovery
+                                              ? ' hari sejak ditutup'
+                                              : ' hari sejak masuk')
+                                        : data.selection !== data.period &&
+                                          ' selama ' + data.period}
+                                </>
+                            )}
+                        </p>
+                    )}
+                    {data.performance && data.count > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs sm:text-[0.8438rem]">
+                            <span>
+                                Median closing{' '}
+                                <strong>
+                                    {data.performance.median === null
+                                        ? '—'
+                                        : nf.format(data.performance.median) +
+                                          ' hari'}
+                                </strong>
+                            </span>
+                            <span>
+                                Est. nilai konversi{' '}
+                                <strong className="inline-block wrap-anywhere">
+                                    {format(
+                                        'value',
+                                        data.performance.value,
+                                        true,
+                                    ).replace('Rp ', 'Rp\u00a0')}
+                                </strong>
+                            </span>
+                        </div>
+                    )}
+                    {showValue && data.converted > 0 && (
+                        <p className="mt-1 text-xs font-semibold">
+                            Estimasi nilai konversi{' '}
+                            {format('value', data.value, true)}
                         </p>
                     )}
                 </div>
@@ -298,7 +419,8 @@ function useDetails(url: string) {
 
 export function DetailSheet({
     detail,
-    figure,
+    label,
+    contentId,
     kind,
     period,
     stage,
@@ -307,7 +429,8 @@ export function DetailSheet({
     restoreFocus,
 }: {
     detail: Detail;
-    figure: Figure;
+    label: string;
+    contentId?: number;
     kind: 'leads' | 'konten';
     period: Record<string, string>;
     stage?: string;
@@ -318,7 +441,8 @@ export function DetailSheet({
     const content = kind === 'konten';
     const can = usePermissions();
     const { metrik: metric } = detail;
-    const cohort = metric === 'conversion';
+    const cohort = metric === 'conversion' || !!detail.hari_pemulihan;
+    const followUp = detail.tindak_lanjut;
     const outcome = detail.hasil ?? (cohort ? 'berhasil' : 'semua');
     const query = {
         ...period,
@@ -343,14 +467,17 @@ export function DetailSheet({
                 ? 'Pernah mencapai ' + stage
                 : detail.berhenti
                   ? 'Tidak lanjut'
-                  : figure.label;
+                  : label;
     const change = (fields: Partial<Detail>) =>
         update({ ...detail, page: undefined, ...fields });
     const reset = () =>
         change({ channel: undefined, pj: undefined, layanan: undefined });
-    const types: Filter[] = content
-        ? ['channel', 'pj']
-        : ['channel', 'pj', 'layanan'];
+    const types: Filter[] =
+        detail.pj_pemulihan || detail.pj_aktivitas
+            ? ['channel', 'layanan']
+            : content
+              ? ['channel', 'pj']
+              : ['channel', 'pj', 'layanan'];
     const filterCount = types.filter((field) => detail[field]).length;
     const filtered = filterCount > 0;
     const scrollArea = useRef<HTMLDivElement>(null);
@@ -358,15 +485,63 @@ export function DetailSheet({
         scrollArea.current?.scrollTo(0, 0);
         change({ page: String(page) });
     };
-    const [showFilters, setShowFilters] = useState(filtered);
-    const tabs = [
-        ['berhasil', 'Berhasil', data?.converted],
-        ['belum', 'Belum', data ? data.count - data.converted : undefined],
-        ['semua', 'Semua', data?.count],
-    ] as const;
+    const [showFilters, setShowFilters] = useState(
+        filtered &&
+            !(detail.performa_channel && detail.channel && filterCount === 1) &&
+            !(
+                (detail.performa_pj || followUp) &&
+                detail.pj &&
+                filterCount === 1
+            ),
+    );
+    const tabs: [string, number | undefined, Partial<Detail>][] = followUp
+        ? [
+              ['Semua', data?.count, { tindak_lanjut: 'semua' }],
+              ['Selesai', data?.tasks?.done, { tindak_lanjut: 'selesai' }],
+              [
+                  'Belum',
+                  data?.tasks ? data.count - data.tasks.done : undefined,
+                  { tindak_lanjut: 'belum' },
+              ],
+              [
+                  'Terlambat',
+                  data?.tasks?.overdue,
+                  { tindak_lanjut: 'terlambat' },
+              ],
+          ]
+        : [
+              ['Berhasil', data?.converted, { hasil: 'berhasil' }],
+              [
+                  'Belum',
+                  data ? data.count - data.converted : undefined,
+                  { hasil: 'belum' },
+              ],
+              ['Semua', data?.count, { hasil: 'semua' }],
+          ];
     const total = data?.total ?? 0;
     const start = data ? (data.page - 1) * data.size : 0;
-    const tableLabel = content ? 'Konten' : 'Lead';
+    const activityUnit = detail.hasil_kontak
+        ? 'upaya kontak'
+        : detail.kepatuhan
+          ? 'jadwal'
+          : null;
+    const tableLabel =
+        activityUnit ?? (followUp ? 'Follow-up' : content ? 'Konten' : 'Lead');
+    const datePrefix = detail.kepatuhan
+        ? 'Jatuh tempo '
+        : detail.hasil_kontak
+          ? 'Kontak '
+          : detail.pemulihan || detail.prioritas
+            ? 'Ditutup '
+            : followUp
+              ? 'Jadwal '
+              : detail.alasan ||
+                  detail.kohor ||
+                  detail.durasi ||
+                  detail.performa_channel ||
+                  detail.performa_pj
+                ? 'Masuk '
+                : '';
 
     return (
         <Sheet
@@ -383,24 +558,64 @@ export function DetailSheet({
                     event.preventDefault();
                     restoreFocus();
                 }}
-                className="h-dvh w-full gap-0 overflow-hidden border-0 bg-card data-[state=open]:duration-300 motion-reduce:animate-none sm:inset-y-3 sm:right-3 sm:h-[calc(100dvh-1.5rem)] sm:w-[min(58rem,calc(100vw-1.5rem))] sm:max-w-none sm:rounded-[18px]"
+                className="group/report-detail h-dvh w-full gap-0 overflow-hidden border-0 bg-card data-[state=open]:duration-300 motion-reduce:animate-none sm:inset-y-3 sm:right-3 sm:h-[calc(100dvh-1.5rem)] sm:w-[min(58rem,calc(100vw-1.5rem))] sm:max-w-none sm:rounded-[18px]"
             >
                 <header className="shrink-0 bg-card px-4 py-4 sm:px-6 sm:pt-6 sm:pb-5">
                     <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                            <SheetTitle className="text-xl font-extrabold tracking-[-0.025em] sm:text-2xl">
+                            <SheetTitle
+                                className="line-clamp-2 text-xl font-extrabold tracking-[-0.025em] wrap-anywhere sm:text-2xl"
+                                title={title}
+                            >
                                 {title}
                             </SheetTitle>
-                            <SheetDescription className="mt-1 flex items-center gap-1.5 text-xs sm:text-sm">
+                            <SheetDescription className="mt-1 flex flex-wrap items-center gap-1.5 text-xs sm:text-sm">
                                 <CalendarDays
                                     className="size-4 shrink-0"
                                     aria-hidden
                                 />
                                 {data
-                                    ? data.selection
+                                    ? detail.prioritas &&
+                                      !detail.cakupan_prioritas
+                                        ? 'Semua periode penutupan'
+                                        : datePrefix + data.selection
                                     : failed
                                       ? 'Rincian tidak tersedia'
                                       : 'Memuat rincian…'}
+                                {data?.until && !detail.hari_pemulihan && (
+                                    <span className="max-sm:basis-full sm:before:content-['·_']">
+                                        {!detail.prioritas && 'Diamati hingga '}
+                                        {asDate(data.until).toLocaleDateString(
+                                            'id-ID',
+                                            {
+                                                day: 'numeric',
+                                                month: 'short',
+                                                year: 'numeric',
+                                            },
+                                        )}
+                                        {detail.prioritas && ' WITA'}
+                                    </span>
+                                )}
+                                {contentId && can('content', 'view') && (
+                                    <a
+                                        href={showContent.url(contentId)}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={cn(
+                                            focus,
+                                            'inline-flex min-h-8 items-center gap-1 font-bold text-primary-deep underline-offset-4 hover:underline sm:ml-2',
+                                        )}
+                                    >
+                                        Buka konten
+                                        <ArrowUpRight
+                                            aria-hidden
+                                            className="size-3.5"
+                                        />
+                                        <span className="sr-only">
+                                            di tab baru
+                                        </span>
+                                    </a>
+                                )}
                             </SheetDescription>
                             {detail.jalur === 'belum' && (
                                 <p className="mt-1 text-xs text-muted-foreground">
@@ -424,46 +639,95 @@ export function DetailSheet({
                     ref={scrollArea}
                     className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
                 >
-                    {cohort && !failed && <ConversionSummary data={data} />}
+                    {detail.prioritas && (
+                        <PriorityGroups
+                            detail={detail}
+                            data={data}
+                            change={change}
+                        />
+                    )}
+                    {(cohort || followUp) && !failed && (
+                        <PerformanceSummary
+                            data={data}
+                            horizon={detail.kohor ?? detail.hari_pemulihan}
+                            recovery={!!detail.hari_pemulihan}
+                            showValue={
+                                !!detail.asal_konten && outcome === 'berhasil'
+                            }
+                        />
+                    )}
                     <div
                         className={cn(
                             'flex items-center gap-2 border-b px-4 sm:px-6',
-                            cohort ? 'mt-2 sm:mt-3' : 'pb-4',
+                            cohort || followUp ? 'mt-2 sm:mt-3' : 'pb-4',
                         )}
                     >
-                        {cohort ? (
+                        {detail.prioritas ? (
+                            <PriorityControls detail={detail} change={change} />
+                        ) : cohort || followUp ? (
                             <div
                                 role="group"
-                                aria-label="Hasil konversi"
-                                className="flex min-w-0 flex-1 flex-wrap gap-x-3 min-[370px]:gap-x-4 sm:gap-x-7"
+                                aria-label={
+                                    followUp
+                                        ? 'Status follow-up'
+                                        : 'Hasil konversi'
+                                }
+                                className={cn(
+                                    'flex min-w-0 flex-1 flex-wrap gap-x-3 min-[370px]:gap-x-4 sm:gap-x-7',
+                                    followUp &&
+                                        'max-sm:grid max-sm:grid-cols-2 max-sm:[&>button]:min-h-10',
+                                )}
                             >
-                                {tabs.map(([key, label, count]) => (
-                                    <button
-                                        key={key}
-                                        type="button"
-                                        aria-pressed={outcome === key}
-                                        onClick={() => change({ hasil: key })}
-                                        className={cn(
-                                            'flex min-h-12 items-center gap-1 border-b-2 text-xs font-semibold outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary sm:gap-2 sm:text-sm',
-                                            outcome === key
-                                                ? 'border-primary font-bold text-primary-deep'
-                                                : 'border-transparent text-secondary-foreground hover:text-primary-deep',
-                                        )}
-                                    >
-                                        {label}
-                                        <span
+                                {tabs.map(([label, count, fields]) => {
+                                    const selected = followUp
+                                        ? fields.tindak_lanjut === followUp
+                                        : fields.hasil === outcome;
+
+                                    return (
+                                        <button
+                                            key={label}
+                                            type="button"
+                                            aria-pressed={selected}
+                                            onClick={() => change(fields)}
                                             className={cn(
-                                                'text-xs tabular-nums sm:text-[0.8438rem]',
-                                                outcome !== key &&
-                                                    'text-muted-foreground',
+                                                'flex min-h-12 items-center gap-1 border-b-2 text-xs font-semibold outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary sm:gap-2 sm:text-sm',
+                                                selected
+                                                    ? 'border-primary font-bold text-primary-deep'
+                                                    : 'border-transparent text-secondary-foreground hover:text-primary-deep',
                                             )}
                                         >
-                                            {count === undefined
-                                                ? '…'
-                                                : nf.format(count)}
-                                        </span>
-                                    </button>
-                                ))}
+                                            {label}
+                                            <span
+                                                className={cn(
+                                                    'text-xs tabular-nums sm:text-[0.8438rem]',
+                                                    !selected &&
+                                                        'text-muted-foreground',
+                                                )}
+                                            >
+                                                {count === undefined
+                                                    ? '…'
+                                                    : nf.format(count)}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        ) : detail.durasi || detail.durasi_pemulihan ? (
+                            <div
+                                aria-live="polite"
+                                className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm text-secondary-foreground"
+                            >
+                                Median
+                                <strong className="text-2xl font-extrabold text-primary-deep tabular-nums">
+                                    {data?.median == null
+                                        ? '—'
+                                        : nf.format(data.median) + ' hari'}
+                                </strong>
+                                {data && (
+                                    <span>
+                                        dari {nf.format(data.total)} lead
+                                    </span>
+                                )}
                             </div>
                         ) : (
                             <div
@@ -481,9 +745,20 @@ export function DetailSheet({
                                 {data &&
                                     (metric === 'value'
                                         ? 'dari ' + nf.format(total) + ' lead'
-                                        : content
-                                          ? 'konten'
-                                          : 'lead')}
+                                        : (activityUnit ??
+                                          (content ? 'konten' : 'lead')))}
+                                {detail.pemulihan && data && total > 0 && (
+                                    <span className="text-xs text-muted-foreground sm:text-sm">
+                                        {nf.format(data.converted)} berhasil ·
+                                        Est. {format('value', data.value, true)}
+                                    </span>
+                                )}
+                                {detail.alasan && data && total > 0 && (
+                                    <span className="text-xs text-muted-foreground sm:text-sm">
+                                        Estimasi{' '}
+                                        {format('value', data.value, true)}
+                                    </span>
+                                )}
                             </div>
                         )}
                         <button
@@ -507,7 +782,12 @@ export function DetailSheet({
                             )}
                         >
                             <SlidersHorizontal className="size-4" aria-hidden />
-                            <span className={cn(cohort && 'max-sm:hidden')}>
+                            <span
+                                className={cn(
+                                    (cohort || followUp || detail.prioritas) &&
+                                        'max-sm:hidden',
+                                )}
+                            >
                                 Filter
                             </span>
                             {filtered && (
@@ -598,13 +878,17 @@ export function DetailSheet({
                                 <p className="font-semibold">
                                     {filtered && data.count === 0
                                         ? 'Tidak ada data yang cocok dengan filter.'
-                                        : cohort && outcome === 'berhasil'
-                                          ? 'Belum ada lead yang berhasil dikonversi.'
-                                          : cohort &&
-                                              outcome === 'belum' &&
-                                              data.count
-                                            ? 'Semua lead sudah dikonversi.'
-                                            : 'Tidak ada data untuk pilihan ini.'}
+                                        : detail.prioritas
+                                          ? 'Tidak ada lead yang perlu ditindaklanjuti untuk pilihan ini.'
+                                          : followUp
+                                            ? 'Tidak ada follow-up dengan status ini.'
+                                            : cohort && outcome === 'berhasil'
+                                              ? 'Belum ada lead yang berhasil dikonversi.'
+                                              : cohort &&
+                                                  outcome === 'belum' &&
+                                                  data.count
+                                                ? 'Semua lead sudah dikonversi.'
+                                                : 'Tidak ada data untuk pilihan ini.'}
                                 </p>
                                 {filtered && data.count === 0 ? (
                                     <button
@@ -613,20 +897,91 @@ export function DetailSheet({
                                     >
                                         Hapus filter
                                     </button>
-                                ) : cohort && data.count > 0 ? (
+                                ) : detail.prioritas &&
+                                  (detail.prioritas !== 'semua' ||
+                                      detail.cakupan_prioritas) ? (
                                     <button
+                                        type="button"
                                         onClick={() =>
-                                            change({ hasil: 'semua' })
+                                            change({
+                                                prioritas: 'semua',
+                                                cakupan_prioritas: undefined,
+                                            })
                                         }
                                         className="font-semibold text-primary-deep underline"
                                     >
-                                        Tampilkan semua lead
+                                        Lihat semua prioritas
+                                    </button>
+                                ) : detail.kembali &&
+                                  detail.kembali !== 'semua' ? (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            change({ kembali: 'semua' })
+                                        }
+                                        className="font-semibold text-primary-deep underline"
+                                    >
+                                        Lihat semua peluang
+                                    </button>
+                                ) : (cohort || followUp) && data.count > 0 ? (
+                                    <button
+                                        onClick={() =>
+                                            change(
+                                                followUp
+                                                    ? { tindak_lanjut: 'semua' }
+                                                    : { hasil: 'semua' },
+                                            )
+                                        }
+                                        className="font-semibold text-primary-deep underline"
+                                    >
+                                        Tampilkan semua{' '}
+                                        {followUp ? 'follow-up' : 'lead'}
                                     </button>
                                 ) : null}
                             </div>
+                        ) : detail.pemulihan ? (
+                            <RecoveryHistory
+                                rows={data.rows}
+                                horizon={detail.hari_pemulihan}
+                            />
+                        ) : (detail.kembali || detail.prioritas) &&
+                          data.until ? (
+                            <RecoveryLedger
+                                key={url}
+                                rows={data.rows}
+                                today={data.until}
+                                rankStart={detail.prioritas ? start : undefined}
+                                refreshed={(action, affected = 1) => {
+                                    const leavesGroup =
+                                        action === 'removed' ||
+                                        (action === 'reopened' &&
+                                            detail.prioritas !== 'semua') ||
+                                        (action === 'scheduled'
+                                            ? detail.prioritas ||
+                                              detail.kembali ===
+                                                  'jatuh-tempo' ||
+                                              detail.kembali === 'tanpa-jadwal'
+                                            : action === 'contacted' &&
+                                              (detail.prioritas ===
+                                                  'jatuh-tempo' ||
+                                                  detail.prioritas ===
+                                                      'tanpa-jadwal'));
+
+                                    if (
+                                        leavesGroup &&
+                                        data.page > 1 &&
+                                        data.rows.length === affected
+                                    ) {
+                                        changePage(data.page - 1);
+                                    } else {
+                                        retry();
+                                    }
+                                }}
+                            />
                         ) : (
                             <DetailLedger
                                 rows={data.rows}
+                                duration={detail.durasi}
                                 metric={metric}
                                 content={content}
                             />
@@ -682,7 +1037,7 @@ export function DetailSheet({
                             aria-disabled={!total}
                             className={cn(
                                 focus,
-                                'inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground hover:bg-primary-deep aria-disabled:opacity-50 max-[360px]:gap-1 max-[360px]:px-2 sm:text-sm',
+                                'inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground group-has-data-[recovery-batch]/report-detail:hidden hover:bg-primary-deep aria-disabled:opacity-50 max-[360px]:gap-1 max-[360px]:px-2 sm:text-sm',
                             )}
                         >
                             <Download className="size-4" aria-hidden />

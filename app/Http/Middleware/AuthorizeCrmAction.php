@@ -40,6 +40,9 @@ class AuthorizeCrmAction
         if ($request->routeIs('report.targets')) {
             return ReportTargets::canEdit();
         }
+        if ($request->routeIs('report.schedule-recovery')) {
+            return RolePermissions::visible('reports') && RolePermissions::manages('leads');
+        }
         if ($request->routeIs('install.qr')) {
             return true;
         }

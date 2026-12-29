@@ -11,6 +11,7 @@ use App\Models\NewsItem;
 use App\Support\DayAgenda;
 use App\Support\Month;
 use App\Support\Pipeline;
+use App\Support\ReportRecoveryPriority;
 use App\Support\RolePermissions;
 use App\Support\Team;
 use Illuminate\Http\Request;
@@ -43,6 +44,7 @@ class DashboardController extends Controller
             'agenda' => fn () => DayAgenda::forUser($request, defaultScope: 'mine'),
             'load' => fn () => RolePermissions::visible('content') ? $this->load() : [],
             'hotNews' => fn () => RolePermissions::visible('content') ? $this->hotNews($today) : null,
+            'recovery' => fn () => RolePermissions::visible('leads') ? ReportRecoveryPriority::dashboard($today) : null,
             'followUps' => fn () => RolePermissions::visible('leads') ? $this->followUps() : [],
         ]);
     }

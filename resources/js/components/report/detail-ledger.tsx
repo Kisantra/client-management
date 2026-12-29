@@ -6,6 +6,7 @@ import {
     UserRound,
 } from 'lucide-react';
 import { ChannelIcon } from '@/components/leads/channel-icon';
+import type { Priority } from '@/components/report/recovery-priority';
 import { nf } from '@/components/report/report-section';
 import { format } from '@/components/report/report-trend';
 import type { Figure } from '@/components/report/report-trend';
@@ -23,12 +24,40 @@ export type Row = {
     owner: string;
     date: string;
     status: string;
+    taskId?: number;
+    via?: string;
+    done?: boolean;
+    actor?: string | null;
+    completed?: string | null;
+    outcome?: string | null;
     stage?: string;
     stageDays?: number;
     reason?: string | null;
+    closed?: string | null;
+    revisitOn?: string | null;
+    lastContact?: string | null;
+    eventId?: number;
+    compliance?: string;
+    change?: string | null;
+    contactVia?: string | null;
+    priority?: Priority;
+    recoveryOwner?: string;
+    activityOwner?: string;
+    milestone?: string;
+    observedThrough?: string;
+    contacted?: string | null;
+    reopened?: string | null;
+    closures?: string[];
+    history?: {
+        id: number;
+        date: string;
+        label: string;
+        actor: string | null;
+    }[];
     service?: string;
     signed?: string | null;
     days?: number | null;
+    duration?: number;
     value?: number;
     published?: string | null;
     late?: boolean;
@@ -41,7 +70,7 @@ const dateFormat = new Intl.DateTimeFormat('id-ID', {
     month: 'short',
     year: 'numeric',
 });
-const date = (value: string) => dateFormat.format(asDate(value));
+export const date = (value: string) => dateFormat.format(asDate(value));
 
 type Metric = Figure['key'];
 const headings: Record<Metric, string> = {
@@ -55,7 +84,14 @@ const headings: Record<Metric, string> = {
     late: 'Terlambat',
 };
 
-function Source({ row }: { row: Row }) {
+export function Source({ row }: { row: Row }) {
+    const recorded = row.activityOwner ?? row.recoveryOwner;
+    const attribution = row.activityOwner
+        ? row.compliance
+            ? 'PJ jadwal'
+            : 'PJ kontak'
+        : 'PJ awal';
+
     return (
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs wrap-anywhere text-secondary-foreground max-md:mt-1 md:flex-col md:items-start">
             {Object.entries(row.channels).map(([key, label]) => (
@@ -77,22 +113,56 @@ function Source({ row }: { row: Row }) {
                     aria-hidden
                     className="size-3.5 shrink-0 md:hidden"
                 />
-                <span className="sr-only">PJ </span>
-                {row.owner}
+                {recorded && recorded !== row.owner ? (
+                    <span>
+                        {attribution} {recorded}
+                        <span className="block">PJ kini {row.owner}</span>
+                    </span>
+                ) : (
+                    <>
+                        <span className="sr-only">PJ </span>
+                        {row.owner}
+                    </>
+                )}
             </span>
         </span>
     );
 }
 
 function Status({ row, metric }: { row: Row; metric: Metric }) {
+    if (row.eventId !== undefined) {
+        return (
+            <span className="block text-xs wrap-anywhere max-md:text-right md:text-[0.8438rem]">
+                <strong>{row.compliance ?? row.outcome}</strong>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                    {row.compliance ? (row.outcome ?? row.change) : row.via}
+                </span>
+            </span>
+        );
+    }
+
+    if (row.closed !== undefined) {
+        return (
+            <span className="block text-xs wrap-anywhere max-md:text-right md:text-[0.8438rem]">
+                <strong>{row.reason}</strong>
+                <span className="block text-xs text-muted-foreground">
+                    {row.stage}
+                </span>
+            </span>
+        );
+    }
+
     const done =
+        row.done ||
         row.state === 'published' ||
         row.status === 'Deal' ||
         row.status === 'Client aktif';
     const Icon = row.late ? Clock3 : done ? CircleCheck : CircleDashed;
     let hint;
 
-    if (row.stageDays !== undefined) {
+    if (row.taskId !== undefined) {
+        hint = row.outcome;
+    } else if (row.stageDays !== undefined) {
         hint = [row.reason, nf.format(row.stageDays) + ' hari di ' + row.stage]
             .filter(Boolean)
             .join(' · ');
@@ -102,7 +172,10 @@ function Status({ row, metric }: { row: Row; metric: Metric }) {
             : done
               ? 'Sudah tayang'
               : 'Menunggu tayang';
-    } else if (metric === 'value' || metric === 'leads') {
+    } else if (
+        row.duration === undefined &&
+        (metric === 'value' || metric === 'leads')
+    ) {
         hint = row.signed ? 'Berhasil' : 'Belum konversi';
     }
 
@@ -143,7 +216,88 @@ function Status({ row, metric }: { row: Row; metric: Metric }) {
     );
 }
 
-function Result({ row, metric }: { row: Row; metric: Metric }) {
+function Result({
+    row,
+    metric,
+    duration,
+}: {
+    row: Row;
+    metric: Metric;
+    duration?: string;
+}) {
+    if (row.eventId !== undefined) {
+        return (
+            <span className="block text-right text-xs wrap-anywhere tabular-nums max-md:mt-1 md:text-[0.8438rem]">
+                <strong className="block">
+                    <span className="md:sr-only">
+                        {row.compliance ? 'Jatuh tempo ' : 'Kontak '}
+                    </span>
+                    {date(row.date)}
+                </strong>
+                <span className="block text-xs text-muted-foreground">
+                    {row.compliance
+                        ? row.contacted &&
+                          'Kontak ' +
+                              date(row.contacted) +
+                              (row.via ? ' · ' + row.via : '')
+                        : row.revisitOn
+                          ? 'Jatuh tempo ' + date(row.revisitOn)
+                          : 'Tanpa jadwal'}
+                </span>
+            </span>
+        );
+    }
+
+    if (row.closed !== undefined) {
+        return (
+            <span className="block text-right text-xs wrap-anywhere tabular-nums max-md:mt-1 md:text-[0.8438rem]">
+                <span className="block text-xs text-muted-foreground md:hidden">
+                    Masuk {date(row.date)}
+                </span>
+                <span className="block font-semibold">
+                    <span className="md:sr-only">Ditutup </span>
+                    {row.closed ? date(row.closed) : '—'}
+                </span>
+                <span
+                    className="block text-xs text-muted-foreground"
+                    title={format('value', row.value ?? 0, true)}
+                >
+                    {format('value', row.value ?? 0)}
+                </span>
+            </span>
+        );
+    }
+
+    if (row.taskId !== undefined) {
+        return (
+            <span className="block text-right text-xs wrap-anywhere tabular-nums md:text-[0.8438rem]">
+                <span className="block font-semibold">
+                    <span className="md:sr-only">Jadwal </span>
+                    {date(row.date)}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                    {row.via}
+                </span>
+            </span>
+        );
+    }
+
+    if (row.duration !== undefined) {
+        return (
+            <span className="block text-right text-xs tabular-nums md:text-[0.8438rem]">
+                <span className="block text-muted-foreground md:hidden">
+                    Masuk {date(row.date)}
+                </span>
+                <strong>{nf.format(row.duration)} hari</strong>
+                {duration === 'closing' && row.signed && (
+                    <span className="block text-xs text-muted-foreground">
+                        {date(row.signed)}
+                    </span>
+                )}
+            </span>
+        );
+    }
+
     const timing = metric === 'conversion' || metric === 'signed';
     const sameDay = timing && row.days === 0;
     let result;
@@ -203,13 +357,20 @@ function Result({ row, metric }: { row: Row; metric: Metric }) {
 export function DetailLedger({
     rows,
     metric,
+    duration,
     content,
 }: {
     rows: Row[];
+    duration?: string;
     metric: Metric;
     content: boolean;
 }) {
-    const timing = metric === 'conversion' || metric === 'signed';
+    const followUp = rows[0]?.taskId !== undefined;
+    const activity = rows[0]?.eventId !== undefined;
+    const schedules = !!rows[0]?.compliance;
+    const loss = rows[0]?.closed !== undefined;
+    const timing =
+        loss || !!duration || metric === 'conversion' || metric === 'signed';
     const columns = cn(
         'gap-x-4 px-4 sm:px-6 md:items-baseline',
         timing
@@ -227,13 +388,37 @@ export function DetailLedger({
             >
                 <span>{content ? 'Konten' : 'Perusahaan'}</span>
                 <span>Channel / PJ</span>
-                <span>{content ? 'Status' : 'Tahap kini'}</span>
+                <span>
+                    {activity
+                        ? schedules
+                            ? 'Kepatuhan / hasil'
+                            : 'Hasil / cara'
+                        : loss
+                          ? 'Alasan / tahap'
+                          : followUp
+                            ? 'Hasil'
+                            : content
+                              ? 'Status'
+                              : 'Tahap kini'}
+                </span>
                 {timing && <span className="text-right">Masuk</span>}
-                <span className="text-right">{headings[metric]}</span>
+                <span className="text-right">
+                    {activity
+                        ? schedules
+                            ? 'Jatuh tempo'
+                            : 'Kontak'
+                        : loss
+                          ? 'Ditutup / Est.'
+                          : followUp
+                            ? 'Jadwal'
+                            : duration
+                              ? 'Durasi'
+                              : headings[metric]}
+                </span>
             </div>
             <ul className="divide-y divide-border">
                 {rows.map((row) => (
-                    <li key={row.id}>
+                    <li key={row.eventId ?? row.taskId ?? row.id}>
                         <a
                             href={
                                 content
@@ -267,14 +452,33 @@ export function DetailLedger({
                                 <Source row={row} />
                             </span>
                             <span className="min-w-0 md:contents">
-                                <Status row={row} metric={metric} />
+                                <span className="block min-w-0 wrap-anywhere">
+                                    <Status row={row} metric={metric} />
+                                    {followUp &&
+                                        (row.completed || row.actor) && (
+                                            <span className="mt-0.5 block text-xs text-muted-foreground max-md:text-right">
+                                                {[
+                                                    row.completed &&
+                                                        date(row.completed),
+                                                    row.actor &&
+                                                        'oleh ' + row.actor,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' ')}
+                                            </span>
+                                        )}
+                                </span>
                                 {timing && (
                                     <span className="hidden text-right text-secondary-foreground tabular-nums md:block">
                                         <span className="sr-only">Masuk </span>
                                         {date(row.date)}
                                     </span>
                                 )}
-                                <Result row={row} metric={metric} />
+                                <Result
+                                    row={row}
+                                    metric={metric}
+                                    duration={duration}
+                                />
                             </span>
                             <ArrowUpRight
                                 className="hidden size-4 self-center text-muted-foreground group-hover:text-primary-deep md:block"

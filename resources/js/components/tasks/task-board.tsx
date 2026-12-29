@@ -11,6 +11,7 @@ import {
     Ellipsis,
     FileText,
     GripVertical,
+    ListRestart,
     MessageCircle,
     Pencil,
     Plus,
@@ -62,6 +63,7 @@ const stages = {
 
 const sources = {
     content: { Icon: FileText, tone: 'text-info' },
+    recovery: { Icon: ListRestart, tone: 'text-primary-deep' },
     followup: { Icon: MessageCircle, tone: 'text-primary-deep' },
     task: { Icon: ClipboardList, tone: 'text-secondary-foreground' },
 };

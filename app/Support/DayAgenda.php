@@ -22,7 +22,7 @@ final class DayAgenda
 
     private const TABS = ['today', 'late', 'upcoming', 'done'];
 
-    private const KINDS = ['task', 'content', 'followup'];
+    private const KINDS = ['task', 'content', 'followup', 'recovery'];
 
     /** Compare local calendar dates with Eloquent date casts at the same midnight. */
     public static function today(): Carbon
@@ -49,12 +49,12 @@ final class DayAgenda
         $tab = in_array($request->query('agenda'), self::TABS, true) ? $request->query('agenda') : 'today';
         $kind = in_array($request->query('kind'), self::KINDS, true) ? $request->query('kind') : 'all';
 
-        $sources = ['task' => 'tasks', 'followup' => 'leads', 'content' => 'content'];
+        $sources = ['task' => 'tasks', 'followup' => 'leads', 'recovery' => 'leads', 'content' => 'content'];
         $visible = RolePermissions::visible('tasks') ? array_keys(array_filter($sources, RolePermissions::visible(...))) : [];
         if (! in_array($kind, $visible, true)) {
             $kind = 'all';
         }
-        $work = self::work($mine ? $user : null)->whereIn('kind', $visible);
+        $work = self::work($mine ? $user : null, $today, in_array('recovery', $visible, true))->whereIn('kind', $visible);
         $stats = (clone $work)
             ->selectRaw('kind, sum(case when due = ? then 1 else 0 end) as due_today', [$today])
             ->selectRaw('sum(case when due = ? and done = 1 then 1 else 0 end) as finished_today', [$today])
@@ -189,7 +189,7 @@ final class DayAgenda
     }
 
     /** Merge before paginating so a source with many overdue items cannot distort the totals. */
-    private static function work(?User $mine): Builder
+    private static function work(?User $mine, string $today, bool $recovery): Builder
     {
         $tasks = DB::table('tasks')
             ->leftJoin('users', 'users.id', '=', 'tasks.assigned_to')
@@ -197,13 +197,13 @@ final class DayAgenda
             ->selectRaw("'task' as kind, tasks.id, tasks.title, users.name as owner,
                 date(due_on) as due, due_time as at_time, (completed_at is not null) as done,
                 completed_at as finished_at, assigned_to, created_by, null as lead_id, null as detail,
-                null as note, null as channels, null as entity, tasks.started_at, null as outcome");
+                null as note, null as channels, null as entity, tasks.started_at, null as outcome, null as closed_on");
 
         $content = DB::table('contents')
             ->when($mine, fn ($q) => $q->where('owner_id', $mine->id))
             ->selectRaw("'content', id, title, owner, date(scheduled_for), scheduled_time,
                 (status = ?), published_at, null, null, null, status, null, channels, null,
-                case when status in ('review', 'approved') then status_changed_at end, null", [Content::PUBLISHED]);
+                case when status in ('review', 'approved') then status_changed_at end, null, null", [Content::PUBLISHED]);
 
         $followUps = DB::table('lead_follow_ups as f')
             ->join('leads as l', 'l.id', '=', 'f.lead_id')
@@ -211,9 +211,21 @@ final class DayAgenda
             ->where('l.status', Lead::ACTIVE)
             ->when($mine, fn ($q) => $q->where('l.owner_id', $mine->id))
             ->selectRaw("'followup', f.id, l.company, l.owner, date(f.scheduled_for), null,
-                f.done, coalesce(f.completed_at, f.updated_at), null, null, l.id, f.via, f.note, null, l.entity, f.started_at, f.outcome");
+                f.done, coalesce(f.completed_at, f.updated_at), null, null, l.id, f.via, f.note, null, l.entity, f.started_at, f.outcome, null");
 
-        return DB::query()->fromSub($tasks->unionAll($content)->unionAll($followUps), 'work');
+        $work = $tasks->unionAll($content)->unionAll($followUps);
+        if ($recovery) {
+            // No duplicate task records. Reopened leads need a plan today, not an invented overdue date.
+            $waiting = ReportRecoveryPriority::pending(Carbon::parse($today))
+                ->when($mine, fn ($q) => $q->where('leads.owner_id', $mine->id))
+                ->selectRaw("'recovery', latest.id, leads.company, leads.owner,
+                    case when leads.status = ? then ? else date(leads.revisit_on) end,
+                    null, 0, null, null, null, leads.id, leads.status, null, null, leads.entity,
+                    null, null, date(origin.occurred_on)", [Lead::ACTIVE, $today]);
+            $work->unionAll($waiting->toBase());
+        }
+
+        return DB::query()->fromSub($work, 'work');
     }
 
     /** @return array<string, mixed> */
@@ -228,8 +240,16 @@ final class DayAgenda
             default => false,
         };
 
+        $recovery = $item->kind === 'recovery';
+        $active = $recovery && $item->detail === Lead::ACTIVE;
+
         return [
             'kind' => $item->kind,
+            ...($recovery ? ['recovery' => [
+                'priority' => $active ? 'aktif' : 'jatuh-tempo',
+                'eventId' => (int) $item->id, 'closed' => $item->closed_on,
+                'revisitOn' => $active ? null : $item->due,
+            ]] : []),
             'id' => $item->id,
             'title' => trim($item->entity.' '.$item->title),
             'channels' => $item->channels ? json_decode($item->channels, true) : [],
@@ -238,7 +258,11 @@ final class DayAgenda
             'time' => $item->at_time ? substr($item->at_time, 0, 5) : null,
             'done' => (bool) $item->done,
             'inProgress' => ! $item->done && $item->started_at !== null,
-            'detail' => $item->kind === 'content' ? ContentPlan::label($item->detail) : $item->detail,
+            'detail' => match ($item->kind) {
+                'content' => ContentPlan::label($item->detail),
+                'recovery' => $active ? 'Jadwalkan follow-up' : 'Hubungi kembali',
+                default => $item->detail,
+            },
             'note' => $item->note,
             'outcome' => $item->outcome ? config('followups.outcomes.'.$item->outcome.'.label') : null,
             'leadId' => $item->lead_id,

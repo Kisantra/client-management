@@ -1,6 +1,6 @@
 import type { ChannelKey } from '@/data/dashboard';
 
-export type TaskKind = 'task' | 'content' | 'followup';
+export type TaskKind = 'task' | 'content' | 'followup' | 'recovery';
 export type AgendaTab = 'today' | 'late' | 'upcoming' | 'done';
 
 export type Progress = 'todo' | 'doing' | 'done';
@@ -30,6 +30,12 @@ export type AgendaItem = {
     note: string | null;
     outcome: string | null;
     leadId: number | null;
+    recovery?: {
+        eventId: number;
+        priority: 'aktif' | 'jatuh-tempo';
+        closed: string | null;
+        revisitOn: string | null;
+    };
     assignee: number | null;
     destinations: Progress[];
     editable: boolean;
@@ -57,6 +63,7 @@ export const kinds = {
     task: 'Tugas manual',
     content: 'Konten',
     followup: 'Follow-up',
+    recovery: 'Recovery lead',
 };
 
 export const tabNames = {
